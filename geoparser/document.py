@@ -110,6 +110,23 @@ class Document:
         )
 
 
+def check_documents(documents: t.Iterable[Document]) -> None:
+    """
+    Check that several documents were passed and not a single one.
+
+    A document can be iterated over, too, so without this check a function that
+    expects several documents would take its pairs for documents.
+
+    Args:
+        documents: What was passed
+
+    Raises:
+        TypeError: If it is a single document
+    """
+    if isinstance(documents, Document):
+        raise TypeError("Expected several documents, got one. Pass it in a list.")
+
+
 def check_toponyms(text: str, toponyms: t.Sequence[Toponym]) -> None:
     """
     Check that toponyms fit the text they were found in.
