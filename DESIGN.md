@@ -1,0 +1,603 @@
+# Target design
+
+Status: proposal, nothing implemented. This describes where the library should end up, not the order of work. How users of the released version are told about the change is described under Migration.
+
+## Summary
+
+Text is the input. A document is the result. Two kinds of module turn one into the other: a recognizer finds the toponyms in a text, and a resolver finds the gazetteer feature each toponym refers to. Inputs and predictions are separate values, nothing is ever modified, and nothing is stored unless the user stores it.
+
+```
+   texts ──► Recognizer.predict ──► toponyms ──┐
+     │                                         ▼
+     └──────────────────────────────► Resolver.predict ──► features
+                                               ▲
+                                           Gazetteer
+
+   Geoparser.parse(texts)  =  both stages, assembled into Documents
+```
+
+## Concepts
+
+There are three data concepts, plus the gazetteer that features come from.
+
+| Concept | What it is | Where it comes from |
+|---|---|---|
+| `Toponym` | A place name as written in a text, and where | A recognizer, or a human annotator |
+| `Feature` | An entry in a gazetteer, or the statement that the gazetteer has none | A resolver, or a human annotator |
+| `Document` | A text together with its toponyms and their features | `Geoparser.parse`, or a gold standard |
+
+A plain `str` is an unparsed text. A `Document` is a parsed one. That distinction is the only notion of state in the library.
+
+## Principles
+
+1. **Inputs and predictions are separate values.** A module takes what it needs and returns what it produces. Nothing is filled in, so there is no question of whether a stage has run, and nothing to overwrite or ignore.
+2. **Documents are only ever outputs.** No module receives a `Document`.
+3. **A module always answers.** A recognizer returns a list for every text. A resolver returns a feature for every toponym. There is no "not available": a module that cannot handle an input raises an error.
+4. **A document is complete.** "Not yet annotated" is not representable. A text that has not been parsed is a string.
+5. **Outputs are self-contained.** A toponym does not reference its text, and a feature does not reference its toponym. What ties them together is a `Document`.
+6. **The library models only what it reads.** The user's identifiers and metadata stay in the user's records, joined to results by position. What a module wants to say beyond its answer travels in `metadata`, which the library carries and never interprets.
+7. **Nothing is stored unless the user stores it.** Importing the library and parsing a text touches no database and writes no file.
+8. **Names come from the domain.** Toponym, feature, gazetteer, document, recognizer, resolver. No second vocabulary.
+
+## Data model
+
+Three immutable types. `Toponym` and `Document` are frozen dataclasses. `Feature` is a class of its own, because it loads part of its content on first access.
+
+```python
+@dataclass(frozen=True, slots=True)
+class Toponym:
+    text: str       # the name as written
+    start: int      # character offsets into the text it was found in
+    end: int
+    metadata: Mapping[str, Any] = field(default_factory=dict, compare=False)
+
+
+class Feature:
+    def __init__(
+        self,
+        gazetteer: str,             # name of the gazetteer
+        identifier: str | None,     # the entry's identifier; None: the gazetteer has no entry
+        metadata: Mapping[str, Any] | None = None,      # not part of equality
+    ): ...
+
+    # loaded from the gazetteer on first access
+    data: dict[str, Any]
+    geometry: BaseGeometry | None
+    names: list[str]
+    source: str | None      # the gazetteer source the entry was built from
+    crs: str
+
+    def with_metadata(self, metadata: Mapping[str, Any]) -> "Feature": ...
+
+    def __bool__(self) -> bool:
+        return self.identifier is not None
+
+
+@dataclass(frozen=True, slots=True)
+class Document:
+    text: str
+    toponyms: tuple[Toponym, ...] = ()
+    features: tuple[Feature, ...] = ()     # one per toponym
+
+    def __iter__(self) -> Iterator[tuple[Toponym, Feature]]: ...
+    def to_dict(self) -> dict: ...
+    @classmethod
+    def from_dict(cls, data: dict) -> "Document": ...
+```
+
+### Toponym
+
+A name and a position. It stores its text because the name is what makes it a toponym, and because keeping the quoted text next to the offsets is the established practice in standoff annotation: the two can be checked against each other. The check happens when a document is constructed.
+
+### Feature
+
+A pointer into a gazetteer. `(gazetteer, identifier)` is what is compared, hashed and saved. `data`, `geometry`, `names` and `source` are loaded from the installed gazetteer of that name on first access. That access raises an error if the gazetteer is not installed, or if it has no entry with this identifier, for example because of a typo in a gold standard or because the gazetteer was rebuilt since. It never returns empty values in that case, which would look like an absent feature.
+
+`source` names the gazetteer source an entry was built from. It tells entries of different kinds apart where their `data` does not. Like `data`, it is neither compared nor saved.
+
+A feature returned by a gazetteer search already carries its content. `with_metadata` returns a copy that keeps it, so a resolver can attach metadata without a second lookup.
+
+A feature whose `identifier` is `None` states that the gazetteer has no entry for the toponym. "Not found" is always relative to a gazetteer, so the gazetteer is named even then. Such a feature:
+
+- is falsy, so `if not feature:` is the check for an unresolved toponym;
+- has `geometry` and `source` of `None`, empty `data` and no `names`;
+- can carry `metadata`, for example a resolver's reason for not resolving;
+- equals another absent feature of the same gazetteer.
+
+It means one thing everywhere. From a resolver: "I looked and assign no entry." In a gold standard: "this place is not in the gazetteer."
+
+### Document
+
+A text and what was found in it. Iterating yields `(toponym, feature)` pairs. `toponyms` and `features` are also available separately, because single modules and the evaluation functions take them separately.
+
+Constructing a document validates it:
+
+- toponyms and features have equal length;
+- toponyms are in order of `start` and do not overlap;
+- every toponym lies inside the text;
+- `toponym.text == document.text[toponym.start:toponym.end]`.
+
+This is the one place where toponyms meet their text, so it is the one place the check is needed. It also catches module bugs such as offsets counted in bytes or tokens.
+
+**Toponyms do not overlap.** Each part of a text belongs to at most one toponym. In "University of Zurich", "Zurich" is part of a longer name and not a second mention of the city. The literature disagrees on how to annotate such embedded names ([Gritta et al. 2019](https://arxiv.org/abs/1810.12368)), but the choice is between the whole name and the place inside it, not both. That choice belongs to the recognizer or the annotator. A document with overlapping toponyms raises an error that names the two; the library does not pick one.
+
+### Metadata
+
+`metadata` on `Toponym` and `Feature` is where a module puts anything beyond its answer: a confidence score, a label, ranked candidates, the evidence a language model gave.
+
+```python
+Toponym("Paris", 0, 5, metadata={"score": 0.98, "label": "GPE"})
+Feature("geonames", "2988507", metadata={"score": 0.71, "evidence": "…"})
+Feature("geonames", None, metadata={"reason": "below threshold"})
+```
+
+- The library never reads it. It carries it through `parse` and writes it to files.
+- It must be JSON-serialisable.
+- It is ignored for equality and hashing.
+- Its keys belong to the module. Values from different modules are not comparable.
+
+## Modules
+
+A module is a recognizer or a resolver. Both work on batches.
+
+```python
+class Recognizer(Module):
+    @abstractmethod
+    def predict(self, texts: Sequence[str]) -> list[list[Toponym]]:
+        """The toponyms in each text. An empty list where there are none."""
+
+    def fit(self, texts: Sequence[str], toponyms: Sequence[Sequence[Toponym]], **options) -> None:
+        """Optional."""
+
+
+class Resolver(Module):
+    @abstractmethod
+    def predict(
+        self, texts: Sequence[str], toponyms: Sequence[Sequence[Toponym]]
+    ) -> list[list[Feature]]:
+        """A feature for every toponym, in the same shape as `toponyms`."""
+
+    def fit(
+        self,
+        texts: Sequence[str],
+        toponyms: Sequence[Sequence[Toponym]],
+        features: Sequence[Sequence[Feature]],
+        **options,
+    ) -> None:
+        """Optional."""
+```
+
+- **One verb for prediction, one for training,** on both kinds of module.
+- **`fit` takes what `predict` takes, plus what `predict` returns.**
+- **Both modules start from the same input,** a list of texts. The resolver additionally takes the toponyms, one list per text.
+- **Every result is aligned with its input by position.** `predict(texts)[i]` belongs to `texts[i]`; a resolver's `[i][j]` belongs to `toponyms[i][j]`.
+- **`fit` is optional.** The base implementation raises `NotImplementedError`.
+- **`Module` keeps `config`,** captured through `super().__init__(**config)` as today, for `Geoparser.describe()`. The `NAME` attribute and the `id` hash are removed.
+
+`SentenceTransformerResolver` keeps its caches of token counts and embeddings between calls, as today. Its cache of parsed spaCy documents is cleared after each `predict`: it is by far the largest per text, helps mainly within one call, and would grow without limit in `pipe`.
+
+Compared with the released interface:
+
+| Released | Target |
+|---|---|
+| `predict(texts)` returns `(start, end)` tuples, or `None` for a text | returns `Toponym`s; always a list |
+| `predict(texts, references)` returns `(gazetteer, identifier)` tuples, or `None` | `predict(texts, toponyms)` returns a `Feature` for every toponym |
+| `None` means "not available, try again next run" | removed; an absent feature means "no entry" |
+| `fit` found with `hasattr` | `fit` defined on the base class |
+| `ManualRecognizer`, `ManualResolver` | removed; a gold standard is a list of documents |
+
+## Gazetteer
+
+`Gazetteer("geonames")` opens an installed gazetteer, as today. It stays a concrete class with `search` and `find`. Installing, building, the artifact format and the CLI are unchanged.
+
+What changes is how a resolver gets one. It is given the gazetteer, not its name:
+
+```python
+SentenceTransformerResolver(gazetteer=Gazetteer("geonames"))
+```
+
+`Gazetteer.gazetteer_name` becomes `Gazetteer.name`.
+
+`find` returns `None` when no entry has the identifier, as today. An absent feature is a statement about a toponym; `find` is a plain lookup. `if not feature:` works for both.
+
+The fuzzy matching functions (`levenshtein`, `soundex`) move from `geoparser/db/functions/` into the gazetteer package, which is their only user.
+
+## Pipeline
+
+```python
+class Geoparser:
+    def __init__(self, recognizer: Recognizer, resolver: Resolver): ...
+
+    def parse(self, texts):                        # str            -> Document
+        ...                                        # Sequence[str]  -> list[Document]
+
+    def pipe(self, texts: Iterable[str], batch_size: int = 32) -> Iterator[Document]: ...
+
+    def describe(self) -> dict: ...
+```
+
+- **Both modules are required.** A geoparser is the composition of the two stages. To run one stage, call the module.
+- **The input is text and only text.**
+- **`parse` mirrors its input:** one text gives one document, a sequence gives a list in the same order. Module `predict` is batch-only.
+- **`parse` is `predict`, `predict`, assemble.** Assembling constructs the documents, which is where a module's output is validated.
+- **`pipe` is lazy** and yields documents in input order.
+- **`describe` returns the configuration of a run** as a plain dictionary: library version, each module's name and config, and the gazetteer's name and build date. The build date matters because two installations of the same gazetteer can hold different data.
+
+## I/O
+
+`geoparser/io/`. Functions over lists of documents.
+
+| Kind | Functions | Direction | Lossless |
+|---|---|---|---|
+| Native format, JSONL | `read_jsonl`, `iter_jsonl`, `write_jsonl` | both | yes |
+| Exports for other tools | `to_records`, `to_geojson` | out only | no |
+
+`read_` and `write_` functions touch a file. `to_` functions return a Python structure that the user hands to another library.
+
+```python
+read_jsonl(path) -> list[Document]
+iter_jsonl(path) -> Iterator[Document]
+write_jsonl(documents, path, *, append=False, description=None) -> None
+read_description(path) -> dict | None
+
+to_records(documents) -> list[dict]         # one row per toponym: DataFrame, CSV, Parquet
+to_geojson(documents) -> dict               # one GeoJSON feature per resolved toponym: QGIS, GeoPandas, web maps
+```
+
+GeoJSON requires WGS84 coordinates, so `to_geojson` converts geometries from the gazetteer's `crs` where it differs.
+
+### The native format
+
+One document per line, exactly as `Document.to_dict()` produces it. The file mirrors the data model: two parallel lists.
+
+```json
+{"text": "The summit was held in Geneva.",
+ "toponyms": [{"text": "Geneva", "start": 23, "end": 29, "metadata": {"score": 0.99}}],
+ "features": [{"gazetteer": "geonames", "identifier": "2660646", "metadata": {"score": 0.81}}]}
+```
+
+### The description of a run
+
+A results file holds toponyms and features but not which recognizer, model and gazetteer produced them. `write_jsonl(..., description=geoparser.describe())` writes that dictionary to a sidecar next to the file (`results.jsonl` gets `results.meta.json`), so the two are created together. `read_description` reads it back. When appending, a description that differs from the existing sidecar is an error.
+
+### The annotator
+
+Reading the annotator's export is not part of `io`. It lives in the annotator package, `geoparser.annotator.read_annotations(path) -> list[Document]`, and leaves with it when the annotator is rebuilt.
+
+### Other formats
+
+Third-party corpus formats are not supported in the core. Geoparsing has no standard one, and building a `Document` by hand is a few lines; the documentation should show how.
+
+## Evaluation
+
+`geoparser/evaluation.py`. One function per stage, on the values that stage produces. References first, predictions second. There is no function that scores a whole pipeline; the reasons follow below.
+
+```python
+evaluate_recognition(gold: Sequence[Sequence[Toponym]], predicted: Sequence[Sequence[Toponym]]) -> RecognitionScores
+evaluate_resolution(gold: Sequence[Sequence[Feature]], predicted: Sequence[Sequence[Feature]], *, distance_km: float = 161) -> ResolutionScores
+```
+
+Each function checks that its two arguments align and raises if they do not.
+
+**Recognition.** The two arguments must cover the same number of texts. A predicted toponym is correct when a gold toponym has the same `start` and `end`. Result: precision, recall, F1.
+
+**Resolution.** The two arguments must have the same shape: the same number of features for each text, since both describe the same toponyms.
+
+- *Accuracy:* a prediction is correct when it equals the gold feature. That includes agreeing that there is no entry.
+- *Accuracy within `distance_km`, mean and median error distance:* computed over the toponyms where both features exist, as the great-circle distance between their geometries, converted to WGS84 where the gazetteer's `crs` differs. 161 km (100 miles) is the usual threshold in the geoparsing literature.
+
+Passing two resolvers' outputs measures their agreement instead of their accuracy.
+
+### No end-to-end score
+
+A pipeline is evaluated one stage at a time: the recognizer against the gold toponyms, and the resolver on the gold toponyms against the gold features. Every resolver is then scored on the same toponyms, so resolvers can be compared with each other.
+
+The usual end-to-end practice in geoparsing is to compute the distance metrics on the toponyms the recognizer found correctly ([Gritta et al. 2019](https://arxiv.org/abs/1810.12368)). Those numbers depend on the recognizer: one that finds only the easy toponyms gives its resolver an easy task. [Wang and Hu (2020)](https://arxiv.org/abs/2007.07455) note that the metrics of different geoparsers then rest on different numbers of toponyms and have to be read with that in mind. The shape check in `evaluate_resolution` rules this measurement out, since features predicted for a recognizer's own toponyms do not line up with the gold features.
+
+The alternative is one precision, recall and F1 for the pipeline, where a toponym counts only if it was both found and resolved correctly. [SemEval-2019 Task 12](https://aclanthology.org/S19-2155/) and end-to-end entity linking use it. It is well defined and can be added as a further function without changing the two above.
+
+## What is removed
+
+| Removed | Replaced by |
+|---|---|
+| `geoparser/db/` | the data model; the fuzzy matching functions move to `gazetteer/` |
+| `geoparser/services/` | `Geoparser.parse` |
+| `geoparser/context/`, tags | one list of documents per run |
+| `geoparser/project/` | `io` and `evaluation` |
+| `ManualRecognizer`, `ManualResolver` | documents |
+| `Reference`, `Referent`, `toponym.location` | `Toponym`, `Feature`, pairs |
+| document ids from `create_documents` | results in input order |
+| `None` as a module output | empty lists, absent features |
+| global database, `DATABASE_URL` | nothing |
+
+SQLModel and SQLAlchemy remain dependencies only because the annotator has its own database.
+
+```
+geoparser/
+    document.py        Document, Toponym
+    geoparser.py       Geoparser
+    evaluation.py      evaluate_recognition, evaluate_resolution
+    modules/           Module, Recognizer, Resolver, built-in modules
+    gazetteer/         Gazetteer, Feature, artifact, build
+    io/                jsonl, records, geojson
+    annotator/         unchanged, plus read_annotations
+    cli/               unchanged
+```
+
+## What using the library looks like
+
+### Parsing a text
+
+```python
+from geoparser import Gazetteer, Geoparser
+from geoparser.modules import SentenceTransformerResolver, SpacyRecognizer
+
+geoparser = Geoparser(
+    recognizer=SpacyRecognizer(),
+    resolver=SentenceTransformerResolver(gazetteer=Gazetteer("geonames")),
+)
+
+document = geoparser.parse("Heavy rain caused flooding in Manchester and Leeds.")
+
+for toponym, feature in document:
+    if not feature:
+        print(f"{toponym.text}: not in {feature.gazetteer}")
+        continue
+    print(toponym.text, toponym.start, toponym.end)
+    print(feature.identifier, feature.data.get("name"), feature.geometry)
+```
+
+### What a module said beyond its answer
+
+```python
+for toponym, feature in document:
+    print(toponym.text, toponym.metadata.get("score"), feature.metadata.get("score"))
+```
+
+### A corpus, joined to your own records
+
+Results come back in the order the texts went in.
+
+```python
+articles = load_articles()
+documents = geoparser.parse([a["body"] for a in articles])
+
+for article, document in zip(articles, documents):
+    article["places"] = [feature.identifier for _, feature in document if feature]
+```
+
+### Saving
+
+The documents on their own, with the description of the run beside them:
+
+```python
+from geoparser import io
+
+io.write_jsonl(documents, "results.jsonl", description=geoparser.describe())
+
+documents = io.read_jsonl("results.jsonl")
+description = io.read_description("results.jsonl")
+```
+
+Or inside your own records:
+
+```python
+import json
+
+with open("articles.jsonl", "w") as f:
+    for article, document in zip(articles, documents):
+        f.write(json.dumps({"id": article["id"], "year": article["year"], "geoparsing": document.to_dict()}) + "\n")
+```
+
+### A large corpus, with resume
+
+```python
+from itertools import islice
+from pathlib import Path
+
+path = Path("results.jsonl")
+done = sum(1 for _ in io.iter_jsonl(path)) if path.exists() else 0
+
+for document in geoparser.pipe(islice(texts(), done, None), batch_size=64):
+    io.write_jsonl([document], path, append=True, description=geoparser.describe())
+```
+
+### Running the stages separately
+
+```python
+toponyms = recognizer.predict(texts)
+features = resolver.predict(texts, toponyms)
+```
+
+### Comparing two resolvers on the same toponyms
+
+```python
+from geoparser.evaluation import evaluate_resolution
+
+gazetteer = Gazetteer("geonames")
+strict = SentenceTransformerResolver(gazetteer=gazetteer, min_similarity=0.7)
+loose = SentenceTransformerResolver(gazetteer=gazetteer, min_similarity=0.5)
+
+toponyms = recognizer.predict(texts)
+a = strict.predict(texts, toponyms)
+b = loose.predict(texts, toponyms)
+
+print(evaluate_resolution(a, b).accuracy)      # how often they agree
+```
+
+### A gold standard
+
+```python
+from geoparser import Document, Feature, Toponym
+
+gold = [
+    Document(
+        text="Paris is the capital of France.",
+        toponyms=(Toponym("Paris", 0, 5), Toponym("France", 24, 30)),
+        features=(Feature("geonames", "2988507"), Feature("geonames", "3017382")),
+    ),
+]
+```
+
+A toponym the gazetteer has no entry for is annotated as `Feature("geonames", None)`.
+
+From the annotator:
+
+```python
+from geoparser.annotator import read_annotations
+
+gold = read_annotations("annotations.json")
+```
+
+### Evaluation
+
+```python
+from geoparser.evaluation import evaluate_recognition, evaluate_resolution
+
+texts = [d.text for d in gold]
+toponyms = [d.toponyms for d in gold]
+features = [d.features for d in gold]
+
+# the recognizer, on the texts
+print(evaluate_recognition(toponyms, recognizer.predict(texts)).f1)
+
+# the resolver, on the gold toponyms
+print(evaluate_resolution(features, resolver.predict(texts, toponyms)).accuracy)
+```
+
+On a subset of the material:
+
+```python
+recent = [i for i, a in enumerate(articles) if a["year"] >= 2020]
+predicted = recognizer.predict(texts)
+scores = evaluate_recognition([toponyms[i] for i in recent], [predicted[i] for i in recent])
+```
+
+### Training
+
+```python
+recognizer = SpacyRecognizer(model_name="en_core_web_sm")
+recognizer.fit(texts, toponyms, output_path="models/recognizer", epochs=10)
+
+resolver = SentenceTransformerResolver(gazetteer=gazetteer)
+resolver.fit(texts, toponyms, features, output_path="models/resolver")
+```
+
+### Writing a recognizer
+
+```python
+import re
+from geoparser import Toponym
+from geoparser.modules import Recognizer
+
+class RegexRecognizer(Recognizer):
+    def __init__(self, patterns: list[str]):
+        super().__init__(patterns=patterns)
+        self.pattern = re.compile("|".join(f"(?:{p})" for p in patterns), re.IGNORECASE)
+
+    def predict(self, texts):
+        return [
+            [Toponym(m.group(), m.start(), m.end()) for m in self.pattern.finditer(text)]
+            for text in texts
+        ]
+```
+
+Combining the patterns into one expression gives matches in order and without overlaps.
+
+### Writing a resolver
+
+```python
+from geoparser import Feature, Gazetteer
+from geoparser.modules import Resolver
+
+class PopulationResolver(Resolver):
+    """Pick the most populous feature with exactly this name."""
+
+    def __init__(self, gazetteer: Gazetteer):
+        super().__init__(gazetteer=gazetteer.name)
+        self.gazetteer = gazetteer
+
+    def predict(self, texts, toponyms):
+        return [[self._pick(toponym.text) for toponym in found] for found in toponyms]
+
+    def _pick(self, name):
+        candidates = self.gazetteer.search(name)
+        if not candidates:
+            return Feature(self.gazetteer.name, None)
+        best = max(candidates, key=lambda f: f.data.get("population") or 0)
+        return best.with_metadata({"candidates": len(candidates)})
+```
+
+### Exporting
+
+```python
+import json
+import pandas as pd
+
+frame = pd.DataFrame(io.to_records(documents))
+json.dump(io.to_geojson(documents), open("places.geojson", "w"))
+```
+
+## Migration
+
+The new design is released as 0.7.0 and is a clean break. There is no compatibility layer and no release that only adds deprecation warnings. Users who need the previous interface pin `geoparser<0.7`.
+
+Building a `Geoparser`, calling `parse` on one text or several, reading a feature's `data` and `geometry`, and searching a gazetteer stay as they are. What changes is how a toponym's feature is reached, how a resolver is given its gazetteer, how modules are written, and everything that went through `Project`.
+
+**Errors that point to the replacement.** The most common uses of the old interface raise an error that names the new form and links to the migration page:
+
+| Old use | The error points to |
+|---|---|
+| `from geoparser import Project` | the migration page |
+| `toponym.location` | iterating over the document, `document.features` |
+| `SentenceTransformerResolver(gazetteer_name=...)` | `gazetteer=Gazetteer(...)` |
+| `parse(..., save=True)` | `io.write_jsonl` |
+| `Geoparser(..., resolver=None)`, `recognizer=None` | calling the module directly |
+
+These raise and do nothing else. They can be deleted in a later release.
+
+**A migration page in the documentation.** It shows the old and the new form side by side for each documented workflow: reading results, saving, projects and tags, annotations, training, and custom modules. It also states that:
+
+- projects stored by an earlier version are not converted, and stay readable with `geoparser<0.7`;
+- the SQLite project described in the JOSS paper refers to version 0.6.
+
+**A notice** at the top of the README and on the front page of the documentation, linking to the migration page. The release notes for 0.7.0 lead with the change.
+
+**The 0.6 documentation stays online** as a version on Read the Docs, for users who pin. The migration page links to it.
+
+## Alternatives considered
+
+- **A document that stages fill in** (the spaCy, Stanza and Flair approach). A stage would take documents and return them with more attached. This needs a rule for input that already carries what the stage produces, and an empty result cannot show that a stage has run. The released database solves the second problem with its `Recognition` and `Resolution` marker tables. Rejected in favour of separate inputs and predictions.
+- **A feature nested inside its toponym** (`toponym.feature`). It reads well, but then a resolver receives toponyms that may already hold an answer. Rejected; the pairing lives in the document.
+- **A toponym that references its document.** It allows `toponym.text` to be derived and a resolver to take a flat list of toponyms. Rejected because toponyms and features are both stage outputs and should have the same shape, and because it made the text argument of `fit` redundant.
+- **A toponym without its text,** only `start` and `end`. Nothing to verify, but the name would only be reachable through the document. Rejected.
+- **Overlapping toponyms,** so that a recognizer can return both "University of Zurich" and "Zurich". The two are competing readings of the same words, not two mentions. Allowing both would also complicate counting and highlighting, and neither spaCy's entity recognition nor the annotator supports it. Rejected; a recognizer that finds both picks one.
+- **A separate input type, `Document(text, id)`, and a separate result type.** Two types for one thing. Rejected; the input is a string and `Document` is the result.
+- **A document identifier.** Requested in review ([dguzh/geoparser#95](https://github.com/dguzh/geoparser/issues/95)) so that results could be joined back to source material. That need arose because the project layer stored documents and returned them detached from the user's records. With results returned in input order it is met by position, and `Document.to_dict()` lets a result be stored inside the user's own record. An optional identifier can be added later without breaking anything.
+- **`None` for an unresolved toponym.** The conventional choice, and a forgotten check fails immediately. Rejected because it cannot name the gazetteer that was searched and has nowhere to carry a resolver's reason.
+- **"Not available" as a module output,** as in the released interface. It existed for the database's bookkeeping and the manual modules. Rejected; a module always answers.
+- **Scores as fields on toponyms and features.** A score only means something inside the module that produced it, and modules differ in what they produce. Rejected in favour of `metadata`.
+- **A wrapper around a resolver's answer** to hold its extras. It reintroduces a layer between toponym and feature. Rejected; `metadata` on the feature does the job once an absent feature is itself a `Feature`.
+- **Separate verbs, `recognize` and `resolve`.** Rejected for consistency with `fit`, which is shared.
+- **`Gazetteer` as an abstract interface with an `open` factory.** It anticipated gazetteers not backed by an installed file. Nobody needs that yet. Rejected; `Gazetteer("geonames")` stays.
+- **A different shape on disk than in memory,** with features nested in toponyms or written as pairs. Rejected; the file mirrors the model.
+- **A single JSON file with the run's description at the top.** Self-contained, but it cannot be appended to or read lazily, and appending is what makes a long run resumable. Rejected in favour of JSONL with a sidecar.
+- **Evaluation on documents only.** It forces building documents by hand to evaluate one stage. Rejected; there is a function per stage.
+- **An end-to-end evaluation function.** Scoring resolution on the toponyms a recognizer happened to find gives numbers that depend on the recognizer and cannot be compared between pipelines. A single pipeline F1 avoids that, but it is left out until there is a need for it. See "No end-to-end score".
+- **Keeping a database-backed `Project`.** Comparing runs is two lists of documents; resuming a run is appending to a file. A store can be built on top later if a need appears that files do not meet.
+- **A compatibility layer with deprecation warnings.** Renamed arguments and `toponym.location` could be bridged, but `Project`, tags and document ids only by keeping the database and the services around it. Some old code would then work and the rest would not. Rejected in favour of a clean break before version 1.
+- **A converter for stored projects.** Most use of the library is believed to be ad hoc, and stored projects stay readable with the version that wrote them. Rejected.
+
+## Limitations
+
+- **A forgotten check on an absent feature fails quietly.** Its `geometry` is `None` and its `data` is empty, so a mistake surfaces later than it would with `None`.
+- **`Feature` can mean "no feature".** The name is strained in that one case.
+- **Documents saved on their own carry no identifier.** Lines in a results file correspond to the input by position only.
+- **The sidecar can be separated from its results file.**
+- **There is no single score for a pipeline on raw text.** Published end-to-end figures cannot be reproduced with the library alone. The two stage scores do not multiply into one either, because a resolver's accuracy on gold toponyms can differ from its accuracy on the toponyms a recognizer finds.
+- **The annotator's export does not distinguish "no entry" from "skipped".** `read_annotations` has to read both as an absent feature.
+
+## Deferred
+
+- **Modular packaging,** as described in `ROADMAP.md`. This design reduces the core to the data model, the module interfaces, the pipeline, I/O and evaluation, which is the shape that split needs.
+- **A highlighted-text rendering of a document** for notebooks. Visualisation, not I/O.
