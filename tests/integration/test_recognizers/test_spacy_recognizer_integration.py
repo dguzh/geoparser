@@ -8,6 +8,7 @@ import pytest
 import spacy
 
 from geoparser.modules.recognizers.spacy import SpacyRecognizer
+from geoparser.toponym import Toponym
 
 
 @pytest.mark.integration
@@ -26,7 +27,7 @@ class TestSpacyRecognizerIntegration:
         assert len(results) == 1
         assert len(results[0]) > 0  # Should find at least one entity
         # New York should be identified
-        assert any(0 <= start <= 8 and 7 <= end <= 9 for start, end in results[0])
+        assert results[0][0] == Toponym("New York", 0, 8)
 
     def test_identifies_multiple_entities_in_text(self, real_spacy_recognizer):
         """Test that SpacyRecognizer identifies multiple entities in a single text."""
@@ -53,12 +54,9 @@ class TestSpacyRecognizerIntegration:
         # Assert
         assert len(results) == 1
         # Verify that offsets correspond to actual text
-        for start, end in results[0]:
-            entity_text = text[start:end]
-            # Entity text should not be empty
-            assert len(entity_text) > 0
-            # Should be alphanumeric or contain spaces (place names)
-            assert any(c.isalnum() or c.isspace() for c in entity_text)
+        assert [toponym.text for toponym in results[0]] == ["Tokyo", "Japan"]
+        for toponym in results[0]:
+            assert text[toponym.start : toponym.end] == toponym.text
 
     def test_handles_text_without_entities(self, real_spacy_recognizer):
         """Test that SpacyRecognizer returns empty list for text without entities."""
@@ -119,30 +117,8 @@ class TestSpacyRecognizerIntegration:
         # Should find GPE entities
         assert len(results[0]) > 0
 
-    def test_deterministic_id_generation(self):
-        """Test that same configuration produces same ID."""
-        # Arrange
-        recognizer1 = SpacyRecognizer(
-            model_name="en_core_web_sm", entity_types=["GPE", "LOC"]
-        )
-        recognizer2 = SpacyRecognizer(
-            model_name="en_core_web_sm", entity_types=["GPE", "LOC"]
-        )
-
-        # Act & Assert
-        assert recognizer1.id == recognizer2.id
-
-    def test_different_config_produces_different_id(self):
-        """Test that different configuration produces different ID."""
-        # Arrange
-        recognizer1 = SpacyRecognizer(model_name="en_core_web_sm", entity_types=["GPE"])
-        recognizer2 = SpacyRecognizer(model_name="en_core_web_sm", entity_types=["LOC"])
-
-        # Act & Assert
-        assert recognizer1.id != recognizer2.id
-
-    def test_preserves_reference_order(self, real_spacy_recognizer):
-        """Test that references are returned in order of appearance in text."""
+    def test_preserves_toponym_order(self, real_spacy_recognizer):
+        """Test that toponyms are returned in order of appearance in text."""
         # Arrange
         texts = ["I traveled from Paris to London to Berlin."]
 
@@ -151,9 +127,9 @@ class TestSpacyRecognizerIntegration:
 
         # Assert
         if len(results[0]) >= 2:
-            # Each subsequent reference should start after the previous one
+            # Each subsequent toponym should start after the previous one
             for i in range(len(results[0]) - 1):
-                assert results[0][i][0] < results[0][i + 1][0]
+                assert results[0][i].end <= results[0][i + 1].start
 
     def test_handles_long_text(self, real_spacy_recognizer):
         """Test that SpacyRecognizer can process longer texts."""
@@ -186,17 +162,17 @@ class TestSpacyRecognizerIntegration:
             "Paris is in France.",
             "Tokyo is the capital of Japan.",
         ]
-        references = [
-            [(0, 8)],  # "New York"
-            [(0, 5)],  # "Paris"
-            [(0, 5)],  # "Tokyo"
+        toponyms = [
+            [Toponym("New York", 0, 8)],
+            [Toponym("Paris", 0, 5)],
+            [Toponym("Tokyo", 0, 5)],
         ]
         output_path = tmp_path / "trained_model"
 
         # Act
         real_spacy_recognizer.fit(
             texts=texts,
-            references=references,
+            toponyms=toponyms,
             output_path=str(output_path),
             epochs=2,
             batch_size=2,
@@ -213,31 +189,31 @@ class TestSpacyRecognizerIntegration:
         """Test that fit raises error when no training examples can be created."""
         # Arrange
         texts = []
-        references = []
+        toponyms = []
         output_path = tmp_path / "trained_model"
 
         # Act & Assert
         with pytest.raises(ValueError, match="No training examples found"):
             real_spacy_recognizer.fit(
                 texts=texts,
-                references=references,
+                toponyms=toponyms,
                 output_path=str(output_path),
                 epochs=1,
             )
 
-    def test_fit_creates_training_examples_from_references(
+    def test_fit_creates_training_examples_from_toponyms(
         self, real_spacy_recognizer, tmp_path
     ):
-        """Test that fit creates proper training examples from reference annotations."""
+        """Test that fit creates proper training examples from annotated toponyms."""
         # Arrange
         texts = ["Berlin is in Germany.", "London is in England."]
-        references = [[(0, 6)], [(0, 6)]]  # "Berlin", "London"
+        toponyms = [[Toponym("Berlin", 0, 6)], [Toponym("London", 0, 6)]]
         output_path = tmp_path / "trained_model"
 
         # Act - Should not raise exception
         real_spacy_recognizer.fit(
             texts=texts,
-            references=references,
+            toponyms=toponyms,
             output_path=str(output_path),
             epochs=1,
             batch_size=2,
@@ -246,19 +222,19 @@ class TestSpacyRecognizerIntegration:
         # Assert - Training completed successfully
         assert output_path.exists()
 
-    def test_fit_handles_multiple_references_per_document(
+    def test_fit_handles_multiple_toponyms_per_text(
         self, real_spacy_recognizer, tmp_path
     ):
-        """Test that fit handles documents with multiple references."""
+        """Test that fit handles texts with multiple toponyms."""
         # Arrange
         texts = ["Travel from Paris to London."]
-        references = [[(12, 17), (21, 27)]]  # "Paris", "London"
+        toponyms = [[Toponym("Paris", 12, 17), Toponym("London", 21, 27)]]
         output_path = tmp_path / "trained_model"
 
         # Act
         real_spacy_recognizer.fit(
             texts=texts,
-            references=references,
+            toponyms=toponyms,
             output_path=str(output_path),
             epochs=1,
         )
@@ -266,19 +242,58 @@ class TestSpacyRecognizerIntegration:
         # Assert
         assert output_path.exists()
 
+    def test_fit_skips_texts_without_toponyms(self, real_spacy_recognizer, tmp_path):
+        """Test that there is nothing to learn from texts without toponyms."""
+        with pytest.raises(ValueError, match="No training examples found"):
+            real_spacy_recognizer.fit(["No places here."], [[]], tmp_path / "model")
+
+    def test_line_endings_make_no_difference(self, real_spacy_recognizer):
+        """Test that Windows line endings give the same toponyms, in the original text."""
+        # Arrange
+        text = "He left London.\n\nThen he saw Paris\nand, in New\nYork City, Berlin."
+        windows_text = text.replace("\n", "\r\n")
+
+        # Act
+        toponyms, windows_toponyms = real_spacy_recognizer.predict([text, windows_text])
+
+        # Assert
+        assert len(toponyms) >= 3
+        assert [t.text for t in toponyms] == [
+            t.text.replace("\r\n", "\n") for t in windows_toponyms
+        ]
+        assert any(t.start != w.start for t, w in zip(toponyms, windows_toponyms))
+        for toponym in windows_toponyms:
+            assert windows_text[toponym.start : toponym.end] == toponym.text
+
+    def test_line_endings_make_no_difference_to_training(self, real_spacy_recognizer):
+        """Test that the same tokens are annotated with Windows line endings."""
+        # Arrange
+        text = "First line.\nSecond line.\nBerlin is a city."
+        windows_text = text.replace("\n", "\r\n")
+        examples = [
+            real_spacy_recognizer._prepare_training_data(
+                [t], [[Toponym("Berlin", t.index("Berlin"), t.index("Berlin") + 6)]]
+            )[0]
+            for t in (text, windows_text)
+        ]
+
+        # Assert
+        for example in examples:
+            assert [ent.text for ent in example.reference.ents] == ["Berlin"]
+
     def test_fit_accepts_custom_training_parameters(
         self, real_spacy_recognizer, tmp_path
     ):
         """Test that fit accepts and uses custom training parameters."""
         # Arrange
         texts = ["Sydney is in Australia."]
-        references = [[(0, 6)]]  # "Sydney"
+        toponyms = [[Toponym("Sydney", 0, 6)]]
         output_path = tmp_path / "trained_model"
 
         # Act - Use custom parameters
         real_spacy_recognizer.fit(
             texts=texts,
-            references=references,
+            toponyms=toponyms,
             output_path=str(output_path),
             epochs=3,
             batch_size=4,

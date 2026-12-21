@@ -14,13 +14,13 @@ from geoparser.gazetteer.gazetteer import Gazetteer
 class TestGazetteerInitialization:
     """Test Gazetteer initialization."""
 
-    def test_creates_with_gazetteer_name(self, make_artifact):
+    def test_opens_installed_gazetteer_by_name(self, make_artifact):
         """Test that Gazetteer can be created for an installed artifact."""
         make_artifact(name="testgaz")
 
         gazetteer = Gazetteer("testgaz")
 
-        assert gazetteer.gazetteer_name == "testgaz"
+        assert gazetteer.name == "testgaz"
 
     def test_raises_when_gazetteer_not_installed(self, make_artifact):
         """Test that constructing an uninstalled gazetteer raises ValueError."""
@@ -33,6 +33,12 @@ class TestGazetteerInitialization:
 
         with pytest.raises(RuntimeError, match="reinstall"):
             Gazetteer("oldgaz")
+
+    def test_exposes_build_date(self, make_artifact):
+        """The gazetteer exposes when its artifact was built."""
+        make_artifact(name="testgaz", created_at="2026-07-26T17:56:57+00:00")
+
+        assert Gazetteer("testgaz").created_at == "2026-07-26T17:56:57+00:00"
 
     def test_exposes_artifact_crs(self, make_artifact):
         """The gazetteer exposes the artifact's CRS."""
@@ -136,7 +142,7 @@ class TestGazetteerSearch:
         assert feature.identifier == "2"
         assert feature.source == "city"
         assert feature.data["population"] == 3600000
-        assert feature.gazetteer_name == "testgaz"
+        assert feature.gazetteer == "testgaz"
 
     def test_search_returns_empty_list_when_nothing_matches(self, make_artifact):
         """A query matching nothing returns an empty list."""

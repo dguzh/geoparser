@@ -5,26 +5,30 @@ Irchel Geoparser
 
 The **Irchel Geoparser** finds place names in text and links them to places in a geographic database.
 
+.. important::
+
+   Version 0.7 changed how the library is used: results are read differently, and projects and the database behind them are gone. If you used an earlier version, :doc:`migration` shows what to change. To keep using the previous interface, install ``geoparser<0.7`` and see `its documentation <https://docs.geoparser.app/en/0.6.2/>`_.
+
 Give it a sentence, a document, or a corpus, and it returns the place names it found, each one linked where possible to an entry in a **gazetteer** — a database of places. What that entry tells you depends on the gazetteer, but usually includes coordinates and attributes such as the kind of place it is and the administrative units it belongs to. That turns prose into data you can map, count, and join to anything else.
 
 .. code-block:: python
 
-   from geoparser import Geoparser
+   from geoparser import Gazetteer, Geoparser
    from geoparser.modules import SentenceTransformerResolver, SpacyRecognizer
 
    geoparser = Geoparser(
        recognizer=SpacyRecognizer(),
-       resolver=SentenceTransformerResolver(gazetteer_name="geonames"),
+       resolver=SentenceTransformerResolver(gazetteer=Gazetteer("geonames")),
    )
 
    document = geoparser.parse(
        "The conference was held in Zurich, with satellite events in Geneva and Basel."
    )
 
-   for toponym in document.toponyms:
-       location = toponym.location  # None if the name could not be resolved
-       print(f"{toponym.text} → {location.data['name']}, {location.data['country_name']} "
-             f"({location.data['latitude']}, {location.data['longitude']})")
+   for toponym, feature in document:
+       if feature:  # False if the name could not be resolved
+           print(f"{toponym.text} → {feature.data['name']}, {feature.data['country_name']} "
+                 f"({feature.data['latitude']}, {feature.data['longitude']})")
 
 .. code-block:: text
 
@@ -41,7 +45,7 @@ What It Does
 
 Geoparsing is conventionally split into two stages, and this library keeps them separate. A **recognizer** finds which words in a text are place names; a **resolver** then decides which place each name refers to, choosing from the entries of a gazetteer. That second step is the hard one — GeoNames records 122 places called Paris and 291 called Springfield — and it is why installing a gazetteer is part of setting the library up.
 
-You supply the recognizer, the resolver, and the gazetteer explicitly, and each can be exchanged for another. That is the library's central design decision, and most of what the library can do follows from it. A recognizer that finds place names with a statistical model can be replaced by one that takes spans you supply yourself; either module can be pointed at a different underlying model; either can be fine-tuned on your own annotated data for a particular language, period, or domain; and you can write a module of your own against a small interface. Results from several such pipelines can be kept side by side over the same corpus and compared.
+You supply the recognizer, the resolver, and the gazetteer explicitly, and each can be exchanged for another. That is the library's central design decision, and most of what the library can do follows from it. A recognizer that finds place names with a statistical model can be replaced by one that matches a list of names of your own; either module can be pointed at a different underlying model; either can be fine-tuned on your own annotated data for a particular language, period, or domain; and you can write a module of your own against a small interface. Several such pipelines can be run over the same corpus and their results compared, and each stage can be evaluated against annotated data.
 
 The two pre-configured gazetteers cover the modern world and Switzerland in detail, and other geographic data — a historical atlas, an excavation catalogue, a national register, your own field data — becomes a gazetteer through a YAML configuration file, with no code to write.
 
@@ -77,6 +81,7 @@ The Irchel Geoparser is released under the `MIT License <https://github.com/dguz
    quickstart
    concepts
    demo
+   migration
 
 .. toctree::
    :maxdepth: 1
@@ -84,12 +89,13 @@ The Irchel Geoparser is released under the `MIT License <https://github.com/dguz
    :hidden:
 
    guides/results
+   guides/saving
    guides/modules
    guides/gazetteers
    guides/custom-gazetteers
-   guides/projects
    guides/annotating
    guides/training
+   guides/evaluation
 
 .. toctree::
    :maxdepth: 1
@@ -97,7 +103,9 @@ The Irchel Geoparser is released under the `MIT License <https://github.com/dguz
    :hidden:
 
    api/geoparser
-   api/project
+   api/document
    api/modules
    api/gazetteer
-   api/models
+   api/io
+   api/evaluation
+   api/annotator

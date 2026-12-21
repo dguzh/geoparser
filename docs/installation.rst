@@ -217,7 +217,7 @@ Then choose the "Python (geoparser)" kernel. ``import sys; print(sys.executable)
 Where Data Is Stored
 --------------------
 
-Gazetteers and project data are kept outside your working directory, in your operating system's standard location for application data:
+Gazetteers are kept outside your working directory, in your operating system's standard location for application data:
 
 .. list-table::
    :header-rows: 1
@@ -232,7 +232,9 @@ Gazetteers and project data are kept outside your working directory, in your ope
    * - **Linux**
      - ``~/.local/share/geoparser/``
 
-Each gazetteer is one self-contained file under ``gazetteers/``, and your projects, documents, and results live separately in ``geoparser.db``. Because they are separate, reinstalling a gazetteer does not touch your projects, and deleting a project does not affect your gazetteers. A gazetteer can also be backed up or moved between machines by copying its file.
+Each gazetteer is one self-contained file under ``gazetteers/``, which can be backed up or moved between machines by copying it. The annotator keeps its sessions under ``annotator/``. Results are not stored here: they go wherever you save them, as described in :doc:`guides/saving`.
+
+If you used a version before 0.7, there is also a file ``geoparser.db`` with the projects you created. It is no longer used.
 
 Upgrading
 ---------
@@ -241,8 +243,6 @@ Upgrading
 
    pip install --upgrade geoparser
 
-.. warning::
+Until version 1.0, minor releases may change how the library is used. Version 0.7 did so extensively; if you are coming from an earlier one, read :doc:`migration` first. Installed gazetteers keep working.
 
-   The database format is not yet stable between releases. If you upgrade and your project database was written by an older version, the library will refuse to open it and tell you so. There is no automatic migration yet: you will need to delete ``geoparser.db``, which loses stored projects and results. Export anything you want to keep first — see :doc:`guides/results`.
-
-To remove everything, delete the environment folder, and the data directory above if you want the gazetteers and projects gone as well. Nothing is installed anywhere else.
+To remove everything, delete the environment folder, and the data directory above if you want the gazetteers and annotation sessions gone as well. Nothing is installed anywhere else.

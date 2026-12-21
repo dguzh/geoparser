@@ -1,6 +1,5 @@
-import typing as t
 from pathlib import Path
-from typing import Dict, List, Tuple, Union
+from typing import Dict, List, Optional, Sequence, Tuple, Union
 
 import spacy
 import torch
@@ -12,11 +11,11 @@ from sentence_transformers.sentence_transformer.training_args import (
 )
 from transformers import AutoTokenizer, logging
 
-from geoparser.gazetteer.gazetteer import Gazetteer
+from geoparser.gazetteer import Feature, Gazetteer
+from geoparser.modules.newlines import NormalizedText
 from geoparser.modules.resolvers import Resolver
-
-if t.TYPE_CHECKING:
-    from geoparser.gazetteer.feature import Feature
+from geoparser.removed import removed_argument
+from geoparser.toponym import Toponym
 
 # Suppress transformers tokenizer token length warnings
 logging.set_verbosity_error()
@@ -24,14 +23,13 @@ logging.set_verbosity_error()
 
 class SentenceTransformerResolver(Resolver):
     """
-    A resolver that uses SentenceTransformer to map reference contexts to gazetteer candidates.
+    A resolver that compares the context of a toponym to descriptions of candidates.
 
-    This resolver extracts contextual information around each reference, generates embeddings
-    for the context, retrieves candidate features from the gazetteer, generates location
-    descriptions and embeddings for candidates, and finds the best match using cosine similarity.
+    The resolver searches the gazetteer for candidate features, generates a description
+    for each of them, embeds the descriptions and the text around the toponym with a
+    SentenceTransformer model, and picks the candidate with the highest cosine similarity.
+    The similarity is in the feature's metadata as ``score``.
     """
-
-    NAME = "SentenceTransformerResolver"
 
     # Gazetteer-specific attribute mappings for location descriptions
     GAZETTEER_ATTRIBUTE_MAP = {
@@ -58,10 +56,14 @@ class SentenceTransformerResolver(Resolver):
         },
     }
 
+    @removed_argument(
+        "gazetteer_name",
+        "Pass the gazetteer itself: gazetteer=Gazetteer('geonames').",
+    )
     def __init__(
         self,
         model_name: str = "dguzh/geo-all-MiniLM-L6-v2",
-        gazetteer_name: str = "geonames",
+        gazetteer: Optional[Gazetteer] = None,
         min_similarity: float = 0.6,
         max_tiers: int = 3,
         attribute_map: dict = None,
@@ -71,18 +73,32 @@ class SentenceTransformerResolver(Resolver):
 
         Args:
             model_name: HuggingFace model name for SentenceTransformer
-            gazetteer_name: Name of the gazetteer to search
+            gazetteer: Gazetteer to search. GeoNames if not given, which the default
+                       model was fine-tuned on.
             min_similarity: Minimum similarity threshold to stop candidate generation
             max_tiers: Maximum number of tiers to expand through search methods
             attribute_map: Optional custom attribute mapping for gazetteer.
-                          If None, will look up gazetteer_name in GAZETTEER_ATTRIBUTE_MAP.
+                          If None, will look up the gazetteer's name in GAZETTEER_ATTRIBUTE_MAP.
                           If provided, will be used directly.
                           Should have keys: "name", "type", "level1", "level2", "level3"
+
+        Raises:
+            TypeError: If the gazetteer is given by its name
+            ValueError: If the gazetteer needs an attribute map and none is given
         """
+        # Open the gazetteer first, so that a missing one is reported before any
+        # time is spent loading models
+        if gazetteer is None:
+            gazetteer = Gazetteer("geonames")
+        elif isinstance(gazetteer, str):
+            raise TypeError(
+                f"Expected a gazetteer, got a name. Pass Gazetteer({gazetteer!r})."
+            )
+
         # Initialize parent with the parameters
         super().__init__(
             model_name=model_name,
-            gazetteer_name=gazetteer_name,
+            gazetteer=gazetteer,
             min_similarity=min_similarity,
             max_tiers=max_tiers,
             attribute_map=attribute_map,
@@ -90,18 +106,14 @@ class SentenceTransformerResolver(Resolver):
 
         # Store instance attributes directly from parameters
         self.model_name = model_name
-        self.gazetteer_name = gazetteer_name
+        self.gazetteer = gazetteer
         self.min_similarity = min_similarity
         self.max_tiers = max_tiers
 
         # Validate and set attribute map
         self.attribute_map = self._validate_and_set_attribute_map(
-            gazetteer_name, attribute_map
+            gazetteer.name, attribute_map
         )
-
-        # Initialize gazetteer first, so that a missing one is reported before
-        # any time is spent loading models
-        self.gazetteer = Gazetteer(gazetteer_name)
 
         # Initialize transformer and tokenizer
         self.transformer = SentenceTransformer(model_name)
@@ -116,9 +128,9 @@ class SentenceTransformerResolver(Resolver):
 
         # Caches for embeddings to avoid recomputation
         self.context_embeddings: Dict[str, torch.Tensor] = {}  # context -> embedding
-        self.candidate_embeddings: Dict[int, torch.Tensor] = (
+        self.candidate_embeddings: Dict[str, torch.Tensor] = (
             {}
-        )  # feature_id -> embedding
+        )  # identifier -> embedding
 
     def _validate_and_set_attribute_map(
         self, gazetteer_name: str, attribute_map: dict = None
@@ -167,38 +179,39 @@ class SentenceTransformerResolver(Resolver):
         return nlp
 
     def predict(
-        self, texts: t.List[str], references: t.List[t.List[t.Tuple[int, int]]]
-    ) -> t.List[t.List[t.Union[t.Tuple[str, str], None]]]:
+        self,
+        texts: Sequence[str],
+        toponyms: Sequence[Sequence[Toponym]],
+    ) -> List[List[Feature]]:
         """
-        Predict referents for multiple references using iterative candidate generation.
+        Find the feature each toponym refers to.
 
-        Uses a search strategy that starts with restrictive search methods and
-        progressively expands to less restrictive ones, stopping when candidates
-        with sufficient similarity are found.
+        Starts with restrictive search methods and progressively expands to less
+        restrictive ones, until a candidate is similar enough to the toponym's context.
 
         Args:
-            texts: List of document text strings
-            references: List of lists of tuples containing (start, end) positions of references
+            texts: The texts
+            toponyms: The toponyms in each text
 
         Returns:
-            A list of lists where each inner list corresponds to referents for references in one
-            document. Each element is either a tuple (gazetteer_name, identifier) for a
-            successfully resolved reference, or None if prediction is not available for that
-            specific reference.
+            One feature per toponym, with the similarity in the metadata as ``score``.
+            A feature with the identifier None if no candidate was similar enough.
         """
         # Check if there are any texts to process
         if not texts:
             return []
 
-        # Step 1: Extract contexts for all references
-        contexts = self._extract_contexts(texts, references)
+        texts, toponyms = self._normalize(texts, toponyms)
+
+        # Step 1: Extract contexts for all toponyms
+        contexts = self._extract_contexts(texts, toponyms)
 
         # Step 2: Embed all contexts
         self._embed_contexts(contexts)
 
-        # Initialize tracking structures (nested by document)
-        results = [[None for _ in doc_refs] for doc_refs in references]
-        candidates = [[[] for _ in doc_refs] for doc_refs in references]
+        # Initialize tracking structures (nested by text)
+        results = [[None for _ in text_toponyms] for text_toponyms in toponyms]
+        candidates = [[[] for _ in text_toponyms] for text_toponyms in toponyms]
 
         # Define search methods in order of preference
         search_methods = [
@@ -215,10 +228,8 @@ class SentenceTransformerResolver(Resolver):
                 if method == "exact" and tiers > 1:
                     continue
 
-                # Step 3: Gather candidates for unresolved references
-                self._gather_candidates(
-                    texts, references, candidates, results, method, tiers
-                )
+                # Step 3: Gather candidates for unresolved toponyms
+                self._gather_candidates(toponyms, candidates, results, method, tiers)
 
                 # Step 4: Embed new candidates
                 self._embed_candidates(candidates, results)
@@ -228,39 +239,83 @@ class SentenceTransformerResolver(Resolver):
                     contexts, candidates, results, self.min_similarity
                 )
 
-                # If all references resolved, we can stop
+                # If all toponyms are resolved, we can stop
                 if all(
-                    all(r is not None for r in doc_results) for doc_results in results
+                    all(r is not None for r in text_results) for text_results in results
                 ):
                     break
 
-            # If all references resolved, we can stop
-            if all(all(r is not None for r in doc_results) for doc_results in results):
+            # If all toponyms are resolved, we can stop
+            if all(
+                all(r is not None for r in text_results) for text_results in results
+            ):
                 break
 
-        return results
+        # Parsed texts are large and only help while a text is being processed
+        self.doc_objects.clear()
 
-    def _extract_contexts(
-        self, texts: List[str], references: List[List[Tuple[int, int]]]
-    ) -> List[List[str]]:
+        # What is still unresolved has no entry in the gazetteer
+        absent = Feature(self.gazetteer.name, None)
+        return [
+            [absent if result is None else result for result in text_results]
+            for text_results in results
+        ]
+
+    def _normalize(
+        self,
+        texts: Sequence[str],
+        toponyms: Sequence[Sequence[Toponym]],
+    ) -> Tuple[List[str], List[List[Toponym]]]:
         """
-        Extract contexts for all references.
+        Convert line endings in texts and toponyms.
 
         Args:
-            texts: List of document text strings
-            references: List of lists of tuples containing (start, end) positions of references
+            texts: The texts as the user gave them
+            toponyms: The toponyms in each text
 
         Returns:
-            List of lists of context strings, matching the structure of references
+            The converted texts, and the toponyms with their positions in them
         """
-        contexts = []
-        for text, doc_references in zip(texts, references):
-            doc_contexts = []
-            for start, end in doc_references:
-                context = self._extract_context(text, start, end)
-                doc_contexts.append(context)
-            contexts.append(doc_contexts)
-        return contexts
+        normalized_texts = []
+        normalized_toponyms = []
+        for text, text_toponyms in zip(texts, toponyms):
+            normalized = NormalizedText(text)
+            normalized_texts.append(normalized.text)
+            spans = [
+                (
+                    normalized.from_original(toponym.start),
+                    normalized.from_original(toponym.end),
+                )
+                for toponym in text_toponyms
+            ]
+            normalized_toponyms.append(
+                [
+                    Toponym(normalized.text[start:end], start, end)
+                    for start, end in spans
+                ]
+            )
+        return normalized_texts, normalized_toponyms
+
+    def _extract_contexts(
+        self, texts: List[str], toponyms: List[List[Toponym]]
+    ) -> List[List[str]]:
+        """
+        Extract contexts for all toponyms.
+
+        Args:
+            texts: The texts
+            toponyms: The toponyms in each text
+
+        Returns:
+            List of lists of context strings, matching the structure of toponyms
+        """
+        return [
+            [
+                self._extract_context(text, toponym.start, toponym.end)
+                for toponym in text_toponyms
+            ]
+            for text, text_toponyms in zip(texts, toponyms)
+        ]
 
     def _embed_contexts(self, contexts: List[List[str]]) -> None:
         """
@@ -271,8 +326,8 @@ class SentenceTransformerResolver(Resolver):
         """
         # Collect unique contexts that need encoding
         contexts_to_encode = set()
-        for doc_contexts in contexts:
-            for context in doc_contexts:
+        for text_contexts in contexts:
+            for context in text_contexts:
                 # Only encode contexts we haven't seen before
                 if context not in self.context_embeddings:
                     contexts_to_encode.add(context)
@@ -293,69 +348,68 @@ class SentenceTransformerResolver(Resolver):
 
     def _gather_candidates(
         self,
-        texts: List[str],
-        references: List[List[Tuple[int, int]]],
-        candidates: List[List[List["Feature"]]],
-        results: List[List[Tuple[str, str]]],
+        toponyms: List[List[Toponym]],
+        candidates: List[List[List[Feature]]],
+        results: List[List[Optional[Feature]]],
         method: str,
         tiers: int,
     ) -> None:
         """
-        Gather candidates for unresolved references using the specified search method.
+        Gather candidates for unresolved toponyms using the specified search method.
 
         Args:
-            texts: List of document text strings
-            references: List of lists of tuples containing (start, end) positions of references
-            candidates: Nested list of candidate lists for each reference (modified in-place)
-            results: Nested list of current results to determine which references need candidates
+            toponyms: The toponyms in each text
+            candidates: Nested list of candidate lists for each toponym (modified in-place)
+            results: Nested list of current results to determine which toponyms need candidates
             method: Search method to use
             tiers: Number of rank tiers to include
         """
-        for doc_idx, (text, doc_references, doc_candidates, doc_results) in enumerate(
-            zip(texts, references, candidates, results)
+        for text_toponyms, text_candidates, text_results in zip(
+            toponyms, candidates, results
         ):
-            for ref_idx, ((start, end), result) in enumerate(
-                zip(doc_references, doc_results)
+            for toponym, candidate_list, result in zip(
+                text_toponyms, text_candidates, text_results
             ):
-                # Skip already resolved references
+                # Skip already resolved toponyms
                 if result is not None:
                     continue
 
                 # Search for new candidates and merge with existing ones, avoiding duplicates
-                reference_text = text[start:end]
                 new_candidates = self.gazetteer.search(
-                    reference_text, method, tiers=tiers
+                    toponym.text, method, tiers=tiers
                 )
-                existing_ids = {c.id for c in doc_candidates[ref_idx]}
-                for candidate in new_candidates:
-                    if candidate.id not in existing_ids:
-                        doc_candidates[ref_idx].append(candidate)
+                existing = {candidate.identifier for candidate in candidate_list}
+                candidate_list.extend(
+                    candidate
+                    for candidate in new_candidates
+                    if candidate.identifier not in existing
+                )
 
     def _embed_candidates(
         self,
-        candidates: List[List[List["Feature"]]],
-        results: List[List[Tuple[str, str]]],
+        candidates: List[List[List[Feature]]],
+        results: List[List[Optional[Feature]]],
     ) -> None:
         """
         Generate embeddings for candidates that need to be processed.
 
         Args:
-            candidates: Nested list of candidate lists for each reference
+            candidates: Nested list of candidate lists for each toponym
             results: Nested list of current results to determine which candidates need embedding
         """
         # Collect unique candidates that need embedding
         candidates_to_embed = {}  # Use dict to avoid duplicates: id -> candidate
 
-        for doc_candidates, doc_results in zip(candidates, results):
-            for candidate_list, result in zip(doc_candidates, doc_results):
-                # Skip already resolved references
+        for text_candidates, text_results in zip(candidates, results):
+            for candidate_list, result in zip(text_candidates, text_results):
+                # Skip already resolved toponyms
                 if result is not None:
                     continue
 
                 # Add candidates that don't have embeddings yet
                 for candidate in candidate_list:
-                    if candidate.id not in self.candidate_embeddings:
-                        candidates_to_embed[candidate.id] = candidate
+                    if candidate.identifier not in self.candidate_embeddings:
+                        candidates_to_embed[candidate.identifier] = candidate
 
         if not candidates_to_embed:
             return
@@ -379,31 +433,31 @@ class SentenceTransformerResolver(Resolver):
 
             # Store embeddings in cache
             for candidate, embedding in zip(candidates_list, embeddings):
-                self.candidate_embeddings[candidate.id] = embedding
+                self.candidate_embeddings[candidate.identifier] = embedding
 
     def _evaluate_candidates(
         self,
         contexts: List[List[str]],
-        candidates: List[List[List["Feature"]]],
-        results: List[List[Tuple[str, str]]],
+        candidates: List[List[List[Feature]]],
+        results: List[List[Optional[Feature]]],
         min_similarity: float = 0.0,
     ) -> None:
         """
-        Evaluate candidates against reference contexts and update results.
+        Evaluate candidates against the contexts of toponyms and update results.
 
         Args:
             contexts: List of lists of context strings
-            candidates: Nested list of candidate lists for each reference
+            candidates: Nested list of candidate lists for each toponym
             results: Nested list of current results (modified in-place)
             min_similarity: Minimum similarity threshold (default: 0.0)
         """
-        for doc_idx, (doc_contexts, doc_candidates, doc_results) in enumerate(
-            zip(contexts, candidates, results)
+        for text_contexts, text_candidates, text_results in zip(
+            contexts, candidates, results
         ):
-            for ref_idx, (context, candidate_list, result) in enumerate(
-                zip(doc_contexts, doc_candidates, doc_results)
+            for index, (context, candidate_list, result) in enumerate(
+                zip(text_contexts, text_candidates, text_results)
             ):
-                # Skip already resolved references
+                # Skip already resolved toponyms
                 if result is not None:
                     continue
 
@@ -411,12 +465,12 @@ class SentenceTransformerResolver(Resolver):
                 if not candidate_list:
                     continue
 
-                # Get reference context embedding using context as key
+                # Get context embedding using context as key
                 context_embedding = self.context_embeddings[context]
 
                 # Get candidate embeddings
                 candidate_embeddings = [
-                    self.candidate_embeddings[candidate.id]
+                    self.candidate_embeddings[candidate.identifier]
                     for candidate in candidate_list
                 ]
 
@@ -432,28 +486,27 @@ class SentenceTransformerResolver(Resolver):
 
                 # Check if similarity meets threshold
                 if best_similarity >= min_similarity:
-                    doc_results[ref_idx] = (
-                        self.gazetteer_name,
-                        best_candidate.identifier,
+                    text_results[index] = best_candidate.with_metadata(
+                        {"score": best_similarity}
                     )
 
     def _extract_context(self, text: str, start: int, end: int) -> str:
         """
-        Extract context around a single reference, respecting model token limits.
+        Extract context around a single toponym, respecting model token limits.
 
         Args:
-            text: Full document text
-            start: Start position of the reference
-            end: End position of the reference
+            text: The full text
+            start: Start position of the toponym
+            end: End position of the toponym
 
         Returns:
-            Context string for the reference
+            Context string for the toponym
         """
         max_seq_length = self.transformer.get_max_seq_length()
         # Reserve space for special tokens ([CLS] and [SEP] for BERT-like models)
         token_limit = max_seq_length - 2
 
-        # Check if entire document fits within token limit
+        # Check if the entire text fits within token limit
         # Use cached token count if available
         if text not in self.doc_tokens:
             self.doc_tokens[text] = len(self.tokenizer.tokenize(text))
@@ -469,7 +522,7 @@ class SentenceTransformerResolver(Resolver):
         doc = self.doc_objects[text]
         sentences = list(doc.sents)
 
-        # Find the sentence containing the reference
+        # Find the sentence containing the toponym
         target_sentence = None
         for sent in sentences:
             if sent.start_char <= start < sent.end_char:
@@ -516,7 +569,7 @@ class SentenceTransformerResolver(Resolver):
         context = " ".join(sent.text for sent in context_sentences)
         return context
 
-    def _generate_description(self, candidate: "Feature") -> str:
+    def _generate_description(self, candidate: Feature) -> str:
         """
         Generate a textual description for a single candidate location.
 
@@ -573,7 +626,7 @@ class SentenceTransformerResolver(Resolver):
         Calculate cosine similarities between context and candidate embeddings.
 
         Args:
-            context_embedding: Embedding tensor for the reference context
+            context_embedding: Embedding tensor for the toponym's context
             candidate_embeddings: List of embedding tensors for candidates
 
         Returns:
@@ -594,9 +647,9 @@ class SentenceTransformerResolver(Resolver):
 
     def fit(
         self,
-        texts: List[str],
-        references: List[List[Tuple[int, int]]],
-        referents: List[List[Tuple[str, str]]],
+        texts: Sequence[str],
+        toponyms: Sequence[Sequence[Toponym]],
+        features: Sequence[Sequence[Feature]],
         output_path: Union[str, Path],
         epochs: int = 1,
         batch_size: int = 8,
@@ -605,16 +658,15 @@ class SentenceTransformerResolver(Resolver):
         save_strategy: str = "epoch",
     ) -> None:
         """
-        Fine-tune the SentenceTransformer model using references and their resolved referents as training data.
+        Fine-tune the SentenceTransformer model on texts with resolved toponyms.
 
-        This method gathers all references that have been resolved (i.e., have referents), extracts
-        their contexts and all candidate descriptions, and uses them to create positive and negative
-        training examples for fine-tuning the underlying SentenceTransformer model using ContrastiveLoss.
+        The candidates the gazetteer has for a toponym become positive and negative
+        examples for a contrastive loss. Toponyms with an absent feature are skipped.
 
         Args:
-            texts: List of document text strings
-            references: List of lists of (start, end) position tuples
-            referents: List of lists of (gazetteer_name, identifier) tuples
+            texts: The texts to train on
+            toponyms: The toponyms in each text
+            features: The feature each toponym refers to
             output_path: Directory path to save the fine-tuned model
             epochs: Number of training epochs (default: 1)
             batch_size: Training batch size (default: 8)
@@ -623,16 +675,18 @@ class SentenceTransformerResolver(Resolver):
             save_strategy: When to save the model during training (default: "epoch")
 
         Raises:
-            ValueError: If no training examples can be created from the provided documents
+            ValueError: If there is nothing to train on, or if a feature belongs to another
+                gazetteer than the resolver's
         """
-        print("Preparing training data from referent annotations...")
+        print("Preparing training data...")
 
-        # Step 1: Gather training data from resolved references
-        training_data = self._prepare_training_data(texts, references, referents)
+        # Step 1: Gather training data from resolved toponyms
+        training_data = self._prepare_training_data(texts, toponyms, features)
 
         if not training_data["sentence1"] or len(training_data["sentence1"]) == 0:
             raise ValueError(
-                "No training examples found. Ensure documents contain references with referent annotations."
+                "No training examples found. Ensure there are toponyms with features the "
+                "gazetteer has an entry for."
             )
 
         print(f"Created {len(training_data['sentence1'])} training examples")
@@ -674,55 +728,61 @@ class SentenceTransformerResolver(Resolver):
         # Step 7: Save the final model
         self.transformer.save_pretrained(str(output_path))
 
+        # Embeddings from before the training no longer match the model
+        self.context_embeddings.clear()
+        self.candidate_embeddings.clear()
+
         print(f"Model fine-tuning completed and saved to: {output_path}")
 
     def _prepare_training_data(
         self,
-        texts: List[str],
-        references: List[List[Tuple[int, int]]],
-        referents: List[List[Tuple[str, str]]],
+        texts: Sequence[str],
+        toponyms: Sequence[Sequence[Toponym]],
+        features: Sequence[Sequence[Feature]],
     ) -> Dict[str, List]:
         """
-        Prepare training data from documents with resolved references.
+        Prepare training data from resolved toponyms.
 
-        This method extracts all references that have been resolved (have referents),
-        gets their contexts and all candidate descriptions to create both positive
-        and negative training examples for ContrastiveLoss.
+        Pairs the context of each toponym with the descriptions of all its candidates.
 
         Args:
-            texts: List of document text strings
-            references: List of lists of (start, end) position tuples
-            referents: List of lists of (gazetteer_name, identifier) tuples
+            texts: The texts
+            toponyms: The toponyms in each text
+            features: The feature each toponym refers to
 
         Returns:
             Dictionary with 'sentence1', 'sentence2', and 'label' lists for training
+
+        Raises:
+            ValueError: If a feature belongs to another gazetteer than the resolver's
         """
         sentence1_texts = []  # contexts
         sentence2_texts = []  # candidate descriptions
         labels = []  # 1 for positive, 0 for negative
 
-        for text, doc_references, doc_referents in zip(texts, references, referents):
-            for (start, end), (gazetteer_name, identifier) in zip(
-                doc_references, doc_referents
-            ):
-                # Extract context for this reference
-                context = self._extract_context(text, start, end)
+        texts, toponyms = self._normalize(texts, toponyms)
+        for text, text_toponyms, text_features in zip(texts, toponyms, features):
+            for toponym, feature in zip(text_toponyms, text_features):
+                if feature.gazetteer != self.gazetteer.name:
+                    raise ValueError(
+                        f"{feature} does not belong to the gazetteer of the resolver, "
+                        f"'{self.gazetteer.name}'"
+                    )
 
-                # Get all candidates for this reference text to create negative examples
-                reference_text = text[start:end]
-                candidates = self.gazetteer.search(reference_text)
+                # Without an entry there is no correct candidate to learn from
+                if not feature:
+                    continue
 
-                for candidate in candidates:
-                    # Generate description for this candidate
-                    description = self._generate_description(candidate)
+                # Extract context for this toponym
+                context = self._extract_context(text, toponym.start, toponym.end)
 
-                    # Determine if this is a positive or negative example
-                    label = 1 if candidate.identifier == identifier else 0
-
-                    # Add as training example
+                # Get all candidates for this toponym to create negative examples
+                for candidate in self.gazetteer.search(toponym.text):
                     sentence1_texts.append(context)
-                    sentence2_texts.append(description)
-                    labels.append(label)
+                    sentence2_texts.append(self._generate_description(candidate))
+                    labels.append(1 if candidate == feature else 0)
+
+        self.doc_objects.clear()
 
         return {
             "sentence1": sentence1_texts,

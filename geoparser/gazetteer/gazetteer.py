@@ -10,7 +10,7 @@ from __future__ import annotations
 import re
 from typing import List, Optional
 
-from geoparser.gazetteer.artifact import GazetteerArtifact, artifact_path
+from geoparser.gazetteer.artifact import open_artifact
 from geoparser.gazetteer.feature import Feature
 
 
@@ -23,27 +23,32 @@ class Gazetteer:
     strategies: exact, phrase, partial, and fuzzy matching.
     """
 
-    def __init__(self, gazetteer_name: str):
+    def __init__(self, name: str):
         """
-        Initialize the gazetteer interface.
+        Open an installed gazetteer.
 
         Args:
-            gazetteer_name: Name of the gazetteer to query for candidates
+            name: Name of the gazetteer
 
         Raises:
-            ValueError: If the gazetteer is not installed. Querying an
-                uninstalled gazetteer would silently return no results, so we
-                fail here instead of letting that happen unnoticed.
+            ValueError: If the gazetteer is not installed
         """
-        path = artifact_path(gazetteer_name)
-        if not path.exists():
-            raise ValueError(
-                f"Gazetteer '{gazetteer_name}' is not installed. Install it by running "
-                f"'python -m geoparser install {gazetteer_name}', or run "
-                "'python -m geoparser list' to see which gazetteers are installed."
-            )
-        self.gazetteer_name = gazetteer_name
-        self._artifact = GazetteerArtifact(path)
+        self._artifact = open_artifact(name)
+
+    @property
+    def name(self) -> str:
+        """Name of the gazetteer."""
+        return self._artifact.name
+
+    @property
+    def created_at(self) -> Optional[str]:
+        """
+        Date and time the installed gazetteer was built, in ISO 8601 format.
+
+        Two installations of the same gazetteer can hold different data, because
+        the sources they are built from change over time.
+        """
+        return self._artifact.created_at
 
     @property
     def crs(self) -> str:

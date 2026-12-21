@@ -15,12 +15,12 @@ from geoparser.gazetteer.gazetteer import Gazetteer
 class TestGazetteerIntegration:
     """Integration tests for Gazetteer with real Andorra data."""
 
-    def test_creates_with_gazetteer_name(self, andorra_gazetteer):
+    def test_opens_installed_gazetteer_by_name(self, andorra_gazetteer):
         """Test that Gazetteer can be initialized with gazetteer name."""
         gazetteer = Gazetteer("andorranames")
 
         assert gazetteer is not None
-        assert gazetteer.gazetteer_name == "andorranames"
+        assert gazetteer.name == "andorranames"
 
     def test_search_exact_finds_location(self, andorra_gazetteer):
         """Test that exact search finds locations in Andorra gazetteer."""
@@ -143,7 +143,7 @@ class TestGazetteerIntegration:
 
         assert feature.data["country_name"] == "Andorra"
         assert feature.data["feature_name"] is not None
-        assert feature.gazetteer_name == "andorranames"
+        assert feature.gazetteer == "andorranames"
 
     def test_searches_multiple_parishes(self, andorra_gazetteer):
         """Test that gazetteer contains data from multiple Andorra parishes."""

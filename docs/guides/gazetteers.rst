@@ -116,6 +116,17 @@ If you know a feature's identifier, ``find()`` retrieves it directly:
 
 The identifier scheme is the gazetteer's own: the geonameid for GeoNames, a UUID for SwissNames3D, and whatever you chose for a gazetteer of your own. ``find()`` returns ``None`` for an unknown identifier rather than raising, so check before using the result.
 
+A feature can also be created directly, from the name of the gazetteer and the identifier. This does not look anything up until you access an attribute, which makes it the way to write down a place you already know, for example in annotations:
+
+.. code-block:: python
+
+   from geoparser import Feature
+
+   feature = Feature("geonames", "2988507")
+   print(feature.data.get("name"))
+
+Accessing an attribute raises an error if the gazetteer has no entry with this identifier.
+
 Working with Features
 ---------------------
 
@@ -173,12 +184,13 @@ Because keys differ between sources even inside one gazetteer, read them with ``
 Using a Gazetteer with a Resolver
 ---------------------------------
 
-A resolver is told which gazetteer to use when you construct it:
+A resolver is given a gazetteer when you create it:
 
 .. code-block:: python
 
+   from geoparser import Gazetteer
    from geoparser.modules import SentenceTransformerResolver
 
-   resolver = SentenceTransformerResolver(gazetteer_name="swissnames3d")
+   resolver = SentenceTransformerResolver(gazetteer=Gazetteer("swissnames3d"))
 
 For GeoNames and SwissNames3D that is all that is needed. A resolver that describes candidates in words — as ``SentenceTransformerResolver`` does — additionally has to be told which attributes to build that description from when the gazetteer is one of your own, since it cannot guess. See :doc:`modules`.

@@ -5,11 +5,11 @@ Annotating Data
 
 Two things require annotated data: training a module on your own material, and measuring how well a pipeline performs. Both need the same thing — texts where a human has marked which words are place names and which places they refer to.
 
-The library ships a web application for producing exactly that. This guide covers what it does, how to run it, and how its output feeds back into a project.
+The library ships a web application for producing exactly that. This guide covers what it does, how to run it, and how to use what it produces.
 
 .. note::
 
-   The annotator is a standalone tool rather than an integrated part of the library. It was built for an earlier architecture and was adapted to keep annotation working through the redesign, so it has its own database and does not share projects with the rest of the library. Annotations move between the two as a JSON file, which is the part to depend on: the application itself is likely to be reworked or replaced.
+   The annotator is a standalone tool rather than an integrated part of the library. It was built for an earlier architecture and was adapted to keep annotation working through the redesign, so it has its own database and shares nothing with the rest of the library but the file it exports. The application itself is likely to be reworked or replaced.
 
 Do You Need It?
 ---------------
@@ -19,10 +19,10 @@ You do not need annotations to geoparse text. The built-in modules are pre-train
 You do need them if you want to:
 
 - **Fine-tune a module** for a language, period, or domain the defaults handle poorly — see :doc:`training`
-- **Measure performance** on your own material, rather than trusting figures from someone else's corpus
+- **Measure performance** on your own material, rather than trusting figures from someone else's corpus — see :doc:`evaluation`
 - **Build a gold-standard corpus** as a research output in its own right
 
-If you already have annotations in another format, you do not need the application either: ``create_references()`` and ``create_referents()`` take spans and identifiers directly, as shown in :doc:`projects`. The annotator is for producing them by hand.
+If you already have annotations in another format, you do not need the application either: an annotated text is an ordinary ``Document``, which a few lines of code can create from spans and identifiers, as shown in :doc:`training`. The annotator is for producing annotations by hand.
 
 Starting the Application
 ------------------------
@@ -48,7 +48,7 @@ The Workflow
 
 **3. Correct the place names.** Select a span of text to add a toponym the recognizer missed, and remove the ones it marked in error. Spans may not overlap, so an annotation overlapping an existing toponym is rejected — overlapping spans have no consistent interpretation downstream.
 
-**4. Link each name to a place.** For a marked toponym, the annotator searches the gazetteer and shows the candidates with their attributes and coordinates so you can tell one Springfield from another. Choose the right one. A toponym you cannot resolve — a fictional place, or one genuinely absent from the gazetteer — can be left unlinked, which records that a human could not resolve it either.
+**4. Link each name to a place.** For a marked toponym, the annotator searches the gazetteer and shows the candidates with their attributes and coordinates so you can tell one Springfield from another. Choose the right one. If the place is fictional or genuinely absent from the gazetteer, choose *No suitable location*. This is not the same as leaving a toponym untouched, which means that nobody has looked at it yet.
 
 **5. Download the annotations.** The session exports as a JSON file. Sessions are also stored in the annotator's own database, so you can close the browser and continue later.
 
@@ -84,46 +84,28 @@ The export looks like this:
        ]
    }
 
-``start`` and ``end`` are character offsets into ``text``, with ``end`` exclusive. ``loc_id`` is the identifier in the named gazetteer, or an empty string or ``null`` for a toponym that was not linked.
+``start`` and ``end`` are character offsets into ``text``, with ``end`` exclusive. ``loc_id`` is the identifier in the named gazetteer. It is ``null`` for a toponym marked as having no suitable location, and an empty string for one that was not annotated.
 
-Because the format is plain JSON, you can also generate it from an existing annotated corpus and skip the application entirely. Two things to get right if you do: only ``start`` and ``end`` are read for each toponym — the ``"text"`` field is for human readers, and the stored text is recomputed from the offsets — and the document ``text`` must match exactly what is in your project, since annotations are matched to documents by text equality.
+Using the Annotations
+---------------------
 
-Loading Annotations into a Project
-----------------------------------
-
-Bring the exported file into a project with ``load_annotations()``:
+``read_annotations()`` turns the exported file into documents:
 
 .. code-block:: python
 
-   from geoparser import Project
+   from geoparser.annotator import read_annotations
 
-   project = Project("annotated_corpus")
+   gold = read_annotations("annotations.json")
 
-   project.load_annotations(
-       path="annotations_5f3a.json",
-       tag="gold",
-       create_documents=True,
-   )
-
-   for document in project.get_documents(tag="gold"):
+   for document in gold:
        print(f"{len(document.toponyms)} annotated toponyms")
 
-Two arguments decide how it behaves.
+These are the same kind of document a ``Geoparser`` returns, so everything that works on results works on annotations: go through them, save them, export them as a table. They can train a module, as in :doc:`training`, or serve as the gold standard for :doc:`evaluation`.
 
-``create_documents=True`` adds the annotated texts to the project as documents. Use it when the project is empty. Leave it ``False`` when the documents are already there — from ``create_documents()`` earlier, say — and the annotations should attach to those. In that case the texts must match exactly, or the annotation is skipped with no error.
+A toponym with no suitable location gets a feature without an identifier. So does one that was not annotated, because a document has no way of saying "not yet". Since the two mean different things to an evaluation, ``read_annotations()`` warns you if there are any of the latter. If you only want to train or evaluate a recognizer, you can ignore the warning.
 
-``tag`` is the name this annotation set gets within the project. It is how you refer to the annotations afterwards, and it must be the same tag you later train or evaluate against — a mismatch is the most common reason training reports finding no examples. Human annotations and model output should always carry different tags, so that ``get_documents(tag="gold")`` and ``get_documents(tag="predicted")`` can be compared.
+The position of each toponym is checked against its text, and a mismatch is reported as an error.
 
-.. code-block:: python
+.. note::
 
-   # Human annotations
-   project.load_annotations(path="gold.json", tag="gold", create_documents=True)
-
-   # Model output over the same documents
-   project.run_recognizer(SpacyRecognizer(), tag="predicted")
-   project.run_resolver(SentenceTransformerResolver(), tag="predicted")
-
-   gold = project.get_documents(tag="gold")
-   predicted = project.get_documents(tag="predicted")
-
-From here the annotations are ordinary project data: they can train a module, as in :doc:`training`, or serve as the reference set for evaluation.
+   Versions before 0.7 could store wrong positions for toponyms that were recognized automatically in an uploaded file with Windows line endings. If ``read_annotations()`` reports a mismatch in an older file, this is the likely reason. The affected positions are too large by one for each line break before them.
