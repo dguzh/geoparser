@@ -14,7 +14,7 @@ The book is from `Project Gutenberg <https://www.gutenberg.org/ebooks/103>`_, an
 What the Pipeline Does Here
 ---------------------------
 
-The novel is split into its 37 chapters, each chapter parsed as one document, and the resolved places aggregated across all of them. Two choices matter, and both differ from the defaults:
+The novel is split into its 37 chapters, each chapter parsed on its own, and the resolved places aggregated across all of them. Two choices matter, and both differ from the defaults:
 
 .. code-block:: python
 
@@ -36,7 +36,7 @@ This is the general shape of tuning a pipeline: the defaults are a reasonable st
 Parsing and Aggregating
 -----------------------
 
-Each chapter goes in as a document, and the results come back in the same order:
+Each chapter goes in as one text, and the documents come back in the same order:
 
 .. code-block:: python
 
@@ -49,20 +49,20 @@ Then the mentions are grouped by the place they resolved to. Two details in this
 
    from collections import defaultdict
 
-   places = defaultdict(lambda: {"location": None, "mentions": [], "count": 0})
+   places = defaultdict(lambda: {"feature": None, "mentions": [], "count": 0})
 
    for document, chapter in zip(documents, chapters):
-       for toponym in document.toponyms:
-           if toponym.location is None:
+       for toponym, feature in document:
+           if not feature:
                continue
 
            # Populated places only — skip regions, seas, and mountains
-           if toponym.location.data.get("feature_class") != "P":
+           if feature.data.get("feature_class") != "P":
                continue
 
            # Group by identifier, never by name
-           entry = places[toponym.location.identifier]
-           entry["location"] = toponym.location
+           entry = places[feature.identifier]
+           entry["feature"] = feature
            entry["count"] += 1
 
            # Keep the surrounding text, for the hover popups

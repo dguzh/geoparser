@@ -25,7 +25,7 @@ a human sees immediately that "Basel" and "Santiago" are places and "March" is n
 
 This is harder than matching against a list of known place names, for two reasons. Many place names are also ordinary words or other kinds of name: Reading is a town and a verb, Jordan is a country and a surname, Turkey is a country and a bird. And a list can never be complete. So recognition works from **context** — the grammar and vocabulary around a word — rather than from a lookup. Approaches to it range from hand-written rules to statistical and neural models; today it is usually done with a trained language model, which is also why it can fail on text unlike what that model was trained on.
 
-In this library, recognition is the job of a **recognizer**. Its output is a set of character positions: spans of the text that appear to be place names. Nothing geographic has happened yet.
+In this library, recognition is the job of a **recognizer**. Its output is a list of **toponyms**: the names it found, each with its position in the text. Nothing geographic has happened yet.
 
 Resolution: which place is it?
 ------------------------------
@@ -63,7 +63,7 @@ It is also why the choice of gazetteer shapes your results more than any other s
 Putting It Together
 -------------------
 
-A pipeline in this library is two stages in sequence: text goes to the recognizer, which returns the spans of the place names it found; those spans and the text then go to the resolver, which returns the place each name refers to. The gazetteer is not a third stage but the resource the resolver consults, and it belongs to the resolver — which is told at construction time which gazetteer to use.
+A pipeline in this library is two stages in sequence: text goes to the recognizer, which returns the toponyms it found; those toponyms and the text then go to the resolver, which returns the place each one refers to. The gazetteer is not a third stage but the resource the resolver consults, and it belongs to the resolver — which is given one when it is created.
 
 Both modules are stated explicitly when you build a ``Geoparser``, and there are no defaults for either.
 
@@ -74,24 +74,22 @@ What Comes Out
 
 Results are shaped like the pipeline that produced them.
 
-A **document** is one text you put in. Each document has **toponyms** — the place names found in it. Each toponym knows its ``text`` and where it sits in the document (``start`` and ``end`` character offsets), which is how you get back to the surrounding sentence. And each toponym has a ``location``: the gazetteer entry it was resolved to, or ``None`` if it was not resolved.
+A **document** is a text together with what was found in it. It holds **toponyms** — the place names, in the order of the text — and **features**, the places they refer to, one for each toponym. Going through a document gives you the pairs.
 
-A location is a **feature**: one entry in a gazetteer. It carries the gazetteer's ``data`` for that place as a dictionary, and its ``geometry`` as a shape you can map, measure, or export. Because gazetteers differ, so do the available attributes — GeoNames calls a place's name ``name``, SwissNames3D calls it ``NAME`` — so read them defensively rather than assuming.
+Each toponym knows its ``text`` and where it sits in the document (``start`` and ``end`` character offsets), which is how you get back to the surrounding sentence.
 
-Two Ways to Work
-----------------
+Each feature is one entry in a gazetteer. It carries the gazetteer's ``data`` for that place as a dictionary, and its ``geometry`` as a shape you can map, measure, or export. Because gazetteers differ, so do the available attributes — GeoNames calls a place's name ``name``, SwissNames3D calls it ``NAME`` — so read them defensively rather than assuming.
 
-The library offers two entry points for the same pipeline, and the difference is only whether results are kept.
+A name that was recognized but not resolved has a feature as well: one that says there is no entry in the gazetteer. It counts as false, so checking for it takes one word. This keeps "we looked and found nothing" a proper part of the result, instead of a gap in it.
 
-``Geoparser`` is the direct one: text in, documents out, nothing stored. Use it for analysis you run in one sitting, in a script or a notebook, where the results go straight into whatever you do next. This is what the :doc:`quickstart` uses, and the one to start with.
+Text In, Documents Out
+----------------------
 
-``Project`` is a persistent workspace. Documents and results are stored in a database under a name, so you can process a corpus once, come back next week, and still have the results — and, more importantly, run several different pipelines over the same corpus and keep all of their outputs side by side under different **tags**. That is what makes systematic comparison possible: same texts, different configurations, results that can be counted against each other. Use it for corpus research, for building and evaluating annotated data, and for results you would not want to recompute. See :doc:`guides/projects`.
+The two kinds of thing never mix. A text is what you put in, and it is an ordinary string. A document is what you get out, and it is finished: every stage has run, and nothing is filled in later. No part of the library takes a document as its input and adds to it.
 
-Start with ``Geoparser``. Move to ``Project`` when you find yourself wanting to keep something.
+The same holds inside the pipeline. A recognizer receives texts and returns toponyms. A resolver receives texts and toponyms and returns features. Training follows the pattern, too: a module learns from the inputs it would receive and the answers it should have given. Readers who know scikit-learn will recognize the idea.
 
-.. note::
-
-   ``Geoparser`` is the interface we expect to remain stable. The database-backed project layer is likely to become one option among several rather than the foundation everything sits on.
+Nothing is stored unless you store it. The library keeps no database and no workspace of its own; documents live in memory for as long as you use them, and one function call writes them to a file. Comparing two pipelines means having two lists of documents, and :doc:`guides/saving` shows how to keep track of which is which.
 
 Words You Will See
 ------------------
@@ -104,12 +102,10 @@ Words You Will See
      - Meaning
    * - **Toponym**
      - A place name as it appears in text. "Basel" in a sentence is a toponym; the city itself is not.
-   * - **Reference**
-     - This library's name for a recognized toponym: a span of text identified as a place name. ``document.toponyms`` returns these.
-   * - **Referent**
-     - The place a reference actually points to. Recorded as a gazetteer name and an identifier.
    * - **Feature**
-     - One entry in a gazetteer — a place, with its names, attributes, and geometry. What ``toponym.location`` gives you.
+     - One entry in a gazetteer — a place, with its names, attributes, and geometry — or the statement that the gazetteer has none.
+   * - **Document**
+     - A text together with its toponyms and the features they refer to.
    * - **Recognition**
      - Finding place names in text. Stage one.
    * - **Resolution**
@@ -118,7 +114,9 @@ Words You Will See
      - A database of places used as the candidate set for resolution.
    * - **Module**
      - A recognizer or a resolver. The interchangeable parts of a pipeline.
-   * - **Tag**
-     - A label identifying one pipeline's results within a project, so several can coexist over the same documents.
+   * - **Metadata**
+     - What a module says beyond its answer, such as how sure it was.
+   * - **Gold standard**
+     - Documents annotated by a human, used to train and to evaluate modules.
    * - **Artifact**
      - The single self-contained file an installed gazetteer consists of.

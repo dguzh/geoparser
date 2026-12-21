@@ -8,11 +8,25 @@ Modules are the interchangeable parts of a pipeline. This guide covers the two b
 What a Module Is
 ----------------
 
-There are two kinds. A **recognizer** finds place names in text: it takes texts and returns character positions. A **resolver** links those names to places: it takes texts and positions and returns gazetteer entries. Each is written independently of the other, and a pipeline is one of each.
+There are two kinds. A **recognizer** finds place names: it takes texts and returns the toponyms in each. A **resolver** links those names to places: it takes texts and toponyms and returns a feature for each toponym. Each is written independently of the other, and a pipeline is one of each.
 
-That is the whole interface, and it is deliberately small. A module receives text and returns predictions; everything else — storing results, avoiding duplicate work, keeping different runs apart — happens outside it. The practical consequence is that writing a module is a modest job: implement one method, and it works everywhere the built-in ones do. Full signatures for every module are in the :doc:`../api/modules` reference.
+That is the whole interface, and it is deliberately small. Both kinds have one method for making predictions, ``predict()``, and one for training, ``fit()``. The practical consequence is that writing a module is a modest job: implement one method, and it works everywhere the built-in ones do. Full signatures for every module are in the :doc:`../api/modules` reference.
 
-One behavior follows from this and is worth knowing early. A module is identified by its class **together with its configuration**. ``SpacyRecognizer()`` and ``SpacyRecognizer(model_name="en_core_web_trf")`` are two different modules as far as the library is concerned, with separate results. That is what makes it safe to run a pipeline repeatedly without redoing work, and what makes comparing configurations possible — but it also means changing a parameter does not update your old results, it produces new ones alongside them.
+A module can be used on its own, which is what to do when you need only one stage or want to look at them separately:
+
+.. code-block:: python
+
+   from geoparser.modules import SentenceTransformerResolver, SpacyRecognizer
+
+   recognizer = SpacyRecognizer()
+   resolver = SentenceTransformerResolver()
+
+   texts = ["The conference was held in Zurich, with satellite events in Geneva and Basel."]
+
+   toponyms = recognizer.predict(texts)
+   features = resolver.predict(texts, toponyms)
+
+Both always take several texts and return one list per text, in the same order: ``toponyms[0]`` belongs to ``texts[0]``, and ``features[0][2]`` to ``toponyms[0][2]``. ``Geoparser.parse()`` does the same two calls and combines the result into documents.
 
 Built-in Recognizers
 --------------------
@@ -66,19 +80,20 @@ The default configuration uses the ``dguzh/geo-all-MiniLM-L6-v2`` model with the
 
 .. code-block:: python
 
+   from geoparser import Gazetteer
    from geoparser.modules import SentenceTransformerResolver
 
    # Use a more accurate model with Swiss gazetteer
    resolver = SentenceTransformerResolver(
        model_name="dguzh/geo-all-distilroberta-v1",
-       gazetteer_name="swissnames3d",
+       gazetteer=Gazetteer("swissnames3d"),
        min_similarity=0.5,  # Accept more candidates
        max_tiers=2  # Search through fewer tiers for faster processing
    )
 
 The ``model_name`` parameter specifies which SentenceTransformer model to use for generating embeddings. The library provides two pre-trained models fine-tuned for toponym disambiguation: ``dguzh/geo-all-MiniLM-L6-v2`` offers fast processing with good accuracy, while ``dguzh/geo-all-distilroberta-v1`` provides higher accuracy at the cost of speed and memory. These models were trained on English news articles and work best with English text and the GeoNames gazetteer. For other languages or domains, you should train a custom model as described in the :doc:`training` guide.
 
-The ``gazetteer_name`` parameter determines which geographic database to search. The specified gazetteer must be installed on your system. Each gazetteer has different coverage and attribute schemas, so make sure your application requirements match the gazetteer's capabilities.
+The ``gazetteer`` parameter is the gazetteer to search, which must be installed on your system. Without it, the resolver uses GeoNames, because that is what the default model was fine-tuned on. Each gazetteer has different coverage and attribute schemas, so make sure your application requirements match the gazetteer's capabilities.
 
 The ``min_similarity`` threshold controls how confident the resolver must be before accepting a match. Higher thresholds reduce false positives but may leave more toponyms unresolved. Lower thresholds resolve more toponyms but may introduce incorrect matches. If no candidates meet this threshold, the toponym remains unresolved (preserving precision over recall).
 
@@ -88,10 +103,11 @@ The ``attribute_map`` parameter tells the resolver how to read the gazetteer's a
 
 .. code-block:: python
 
+   from geoparser import Gazetteer
    from geoparser.modules import SentenceTransformerResolver
 
    resolver = SentenceTransformerResolver(
-       gazetteer_name="my_gazetteer",
+       gazetteer=Gazetteer("my_gazetteer"),
        attribute_map={
            "name": "place_name",
            "type": "category",
@@ -106,7 +122,7 @@ The values are keys of your gazetteer's ``data`` dictionary, and which keys exis
 .. code-block:: python
 
    resolver = SentenceTransformerResolver(
-       gazetteer_name="pleiades",
+       gazetteer=Gazetteer("pleiades"),
        attribute_map={
            "name": "title",
            "type": "place_types",
@@ -120,218 +136,117 @@ Bear in mind that the pre-trained models are fine-tuned on GeoNames-style descri
 
 The SentenceTransformerResolver works best when place names have distinctive contexts that help disambiguate them. For example, "I visited the Eiffel Tower in Paris" provides strong contextual clues. Short texts with minimal context or lists of place names without surrounding text present more challenging scenarios where the resolver may struggle.
 
-Creating Custom Recognizers
-----------------------------
+Writing a Recognizer
+--------------------
 
-You can create custom recognizers by implementing the ``Recognizer`` interface. A recognizer is a class that inherits from ``Recognizer`` and implements a ``predict()`` method that takes a list of texts and returns predictions for each text.
-
-The basic structure of a custom recognizer looks like this:
+A recognizer is a class that inherits from ``Recognizer`` and implements ``predict()``. Here is a complete one, which finds place names with regular expressions:
 
 .. code-block:: python
 
-   import typing as t
-   from geoparser.modules.recognizers import Recognizer
-
-   class MyCustomRecognizer(Recognizer):
-       NAME = "MyCustomRecognizer"
-       
-       def __init__(self, **kwargs):
-           super().__init__(**kwargs)
-           # Initialize your recognizer here
-           # Store any configuration parameters
-       
-       def predict(
-           self, texts: t.List[str]
-       ) -> t.List[t.Union[t.List[t.Tuple[int, int]], None]]:
-           # Implement your recognition logic here
-           # Return list of reference positions for each text
-           pass
-
-The ``NAME`` class attribute provides a human-readable identifier for your recognizer. The ``__init__`` method should call the parent initializer with any configuration parameters as keyword arguments. These parameters are automatically stored in the module's configuration and used to generate its unique ID.
-
-The ``predict()`` method receives a list of document texts and must return a list of the same length. For each document, return either a list of ``(start, end)`` tuples representing the character positions of identified place names, or ``None`` if your recognizer cannot process that particular document (for example, if it's in an unsupported language).
-
-Here's a complete example of a simple regex-based recognizer:
-
-.. code-block:: python
-
-   import typing as t
    import re
-   from geoparser.modules.recognizers import Recognizer
+
+   from geoparser import Toponym
+   from geoparser.modules import Recognizer
 
    class RegexRecognizer(Recognizer):
-       """Recognizer that identifies place names using regular expressions."""
-       
-       NAME = "RegexRecognizer"
-       
-       def __init__(self, patterns: t.List[str]):
-           """
-           Initialize with a list of regex patterns.
-           
-           Args:
-               patterns: Regular expressions that match place names
-           """
+       """Find place names with regular expressions."""
+
+       def __init__(self, patterns):
            super().__init__(patterns=patterns)
-           self.patterns = [re.compile(p, re.IGNORECASE) for p in patterns]
-       
-       def predict(
-           self, texts: t.List[str]
-       ) -> t.List[t.Union[t.List[t.Tuple[int, int]], None]]:
-           """Find all matches of the patterns in each text."""
-           results = []
-           
-           for text in texts:
-               references = []
-               
-               # Find all matches for each pattern
-               for pattern in self.patterns:
-                   for match in pattern.finditer(text):
-                       references.append((match.start(), match.end()))
-               
-               # Sort by start position and remove overlaps
-               references.sort()
-               results.append(references)
-           
-           return results
+           self.pattern = re.compile("|".join(f"(?:{p})" for p in patterns))
 
-You can use this custom recognizer just like the built-in ones:
+       def predict(self, texts):
+           return [
+               [
+                   Toponym(match.group(), match.start(), match.end())
+                   for match in self.pattern.finditer(text)
+               ]
+               for text in texts
+           ]
+
+It can be used like the built-in ones:
 
 .. code-block:: python
 
-   from geoparser import Project
+   from geoparser import Gazetteer, Geoparser
+   from geoparser.modules import SentenceTransformerResolver
 
-   # Create recognizer that looks for country names
-   recognizer = RegexRecognizer(patterns=[
-       r'\b(France|Germany|Italy|Spain|Switzerland)\b',
-       r'\b(United States|United Kingdom|New Zealand)\b'
-   ])
+   geoparser = Geoparser(
+       recognizer=RegexRecognizer([r"\b(?:France|Germany|Italy)\b", r"\bNew Zealand\b"]),
+       resolver=SentenceTransformerResolver(gazetteer=Gazetteer("geonames")),
+   )
 
-   project = Project("regex_test")
-   project.create_documents(["I traveled from France to Germany."])
-   project.run_recognizer(recognizer)
+   document = geoparser.parse("After Germany and Italy, the tour continued in New Zealand.")
 
-When implementing custom recognizers, ensure that the ``(start, end)`` positions correspond to actual character offsets in the text and that they align with token or entity boundaries when possible. Overlapping references can be problematic for downstream processing, so consider removing or merging them in your implementation.
+A few rules apply to what ``predict()`` returns:
 
-Creating Custom Resolvers
---------------------------
+- **One list per text**, in the order of the texts. A text without place names gets an empty list, not ``None``.
+- **Offsets count characters** of the text as it was passed in, with ``end`` exclusive, so that ``text[start:end]`` is the name. Offsets in bytes or tokens have to be converted.
+- **Toponyms are in the order of the text and do not overlap.** If your method finds both "University of Zurich" and "Zurich" in it, decide for one. Combining the patterns into a single expression, as above, has this effect.
 
-Custom resolvers follow a similar pattern but implement the ``Resolver`` interface instead. A resolver takes texts and reference positions as input and returns resolved referents (gazetteer name and identifier pairs) for each reference.
+``Geoparser`` checks all of this and reports what is wrong, before any time is spent on resolution.
 
-The basic structure of a custom resolver:
+Pass the parameters of your module to ``super().__init__()``. They become its ``config``, which is what ``Geoparser.describe()`` records about it. They have to be values that JSON can represent, or a ``Gazetteer``.
 
-.. code-block:: python
+Texts reach a module exactly as the user passed them, including Windows line endings (``\r\n``). Some models behave differently on those. If yours does, convert them inside your module, and keep in mind that this shifts the offsets by one character for each line.
 
-   import typing as t
-   from geoparser.modules.resolvers import Resolver
+Writing a Resolver
+------------------
 
-   class MyCustomResolver(Resolver):
-       NAME = "MyCustomResolver"
-       
-       def __init__(self, gazetteer_name: str, **kwargs):
-           super().__init__(gazetteer_name=gazetteer_name, **kwargs)
-           self.gazetteer_name = gazetteer_name
-           # Initialize your resolver here
-       
-       def predict(
-           self,
-           texts: t.List[str],
-           references: t.List[t.List[t.Tuple[int, int]]]
-       ) -> t.List[t.List[t.Union[t.Tuple[str, str], None]]]:
-           # Implement your resolution logic here
-           # Return list of (gazetteer_name, identifier) tuples
-           pass
-
-The ``predict()`` method receives two lists: ``texts`` contains the document texts, and ``references`` contains the reference positions for each document. The method must return a nested list with the same structure as ``references``, where each element is either a ``(gazetteer_name, identifier)`` tuple pointing to a feature in the gazetteer, or ``None`` if that reference could not be resolved.
-
-Resolvers typically interact with gazetteers to find candidate locations. The library provides the ``Gazetteer`` class for this purpose:
+A resolver inherits from ``Resolver`` and returns a feature for every toponym it is given. This one picks the candidate with the largest population:
 
 .. code-block:: python
 
-   import typing as t
-   from geoparser.modules.resolvers import Resolver
-   from geoparser import Gazetteer
+   from geoparser import Feature, Gazetteer
+   from geoparser.modules import Resolver
 
    class PopulationResolver(Resolver):
-       """Resolver that selects the most populous candidate."""
-       
-       NAME = "PopulationResolver"
-       
-       def __init__(self, gazetteer_name: str = "geonames"):
-           super().__init__(gazetteer_name=gazetteer_name)
-           self.gazetteer_name = gazetteer_name
-           self.gazetteer = Gazetteer(gazetteer_name)
-       
-       def predict(
-           self,
-           texts: t.List[str],
-           references: t.List[t.List[t.Tuple[int, int]]]
-       ) -> t.List[t.List[t.Union[t.Tuple[str, str], None]]]:
-           """Resolve each reference to the most populous candidate."""
-           results = []
-           
-           for text, doc_refs in zip(texts, references):
-               doc_results = []
-               
-               for start, end in doc_refs:
-                   reference_text = text[start:end]
-                   
-                   # Search for candidates
-                   candidates = self.gazetteer.search(
-                       reference_text,
-                       method="partial",
-                       limit=100
-                   )
-                   
-                   if candidates:
-                       # Select candidate with highest population
-                       best = max(
-                           candidates,
-                           key=lambda c: c.data.get('population', 0) or 0
-                       )
-                       doc_results.append(
-                           (self.gazetteer_name, best.identifier)
-                       )
-                   else:
-                       doc_results.append(None)
-               
-               results.append(doc_results)
-           
-           return results
+       """Pick the most populous place with exactly this name."""
 
-The ``Gazetteer`` class provides two main methods for retrieving candidates. The ``search()`` method takes a place name string and returns matching features using the specified search method (``"exact"``, ``"phrase"``, ``"partial"``, or ``"fuzzy"``). The ``find()`` method looks up a feature by its identifier. See the :doc:`gazetteers` guide for more details on working with gazetteers.
+       def __init__(self, gazetteer):
+           super().__init__(gazetteer=gazetteer)
+           self.gazetteer = gazetteer
 
-When implementing custom resolvers, always handle the case where no candidates are found by returning ``None`` for that reference. Make sure the returned structure exactly matches the input ``references`` structure—each document should have the same number of results as it has references, and they should be in the same order.
+       def predict(self, texts, toponyms):
+           return [[self.pick(toponym.text) for toponym in found] for found in toponyms]
 
-Making Modules Trainable
+       def pick(self, name):
+           candidates = self.gazetteer.search(name)
+           if not candidates:
+               return Feature(self.gazetteer.name, None)
+           best = max(candidates, key=lambda feature: feature.data.get("population") or 0)
+           return best.with_metadata({"candidates": len(candidates)})
+
+   resolver = PopulationResolver(Gazetteer("geonames"))
+
+The result has the same shape as ``toponyms``: a list for each text, with one feature for each toponym. A toponym that cannot be resolved gets ``Feature(gazetteer_name, None)``, which states that the gazetteer has no entry for it.
+
+Candidates come from the ``Gazetteer`` class. ``search()`` returns the features with a given name, and ``find()`` looks one up by its identifier — see :doc:`gazetteers`. A resolver that knows the identifier from elsewhere, for instance from a language model, can also create the feature directly with ``Feature(gazetteer_name, identifier)``.
+
+Returning More Than the Answer
+------------------------------
+
+Often a module knows more than it returns: how confident it was, which alternatives it considered, or why it decided as it did. Put this into the ``metadata`` of the toponym or feature, as ``PopulationResolver`` does above. For a toponym, pass it when creating it:
+
+.. code-block:: python
+
+   Toponym("Paris", 0, 5, metadata={"score": 0.98})
+
+``with_metadata()`` returns a copy of a feature with the metadata attached. An absent feature can have metadata, too, for example the reason why nothing was chosen. The library carries metadata along and saves it with the results, but does not interpret it. Use values that JSON can represent.
+
+Making a Module Trainable
 -------------------------
 
-If you want your custom modules to be trainable, implement a ``fit()`` method with the appropriate interface. For recognizers, the ``fit()`` method should accept texts and reference positions:
+A module that can be trained implements ``fit()``. It takes what ``predict()`` takes, plus what ``predict()`` should have returned, and any options you need:
 
 .. code-block:: python
 
-   def fit(
-       self,
-       texts: t.List[str],
-       references: t.List[t.List[t.Tuple[int, int]]],
-       **kwargs
-   ) -> None:
-       """Train the recognizer on annotated data."""
-       # Implement your training logic here
-       pass
+   class MyRecognizer(Recognizer):
+       def fit(self, texts, toponyms, epochs=10):
+           ...
 
-For resolvers, the ``fit()`` method should additionally accept referents:
+   class MyResolver(Resolver):
+       def fit(self, texts, toponyms, features, epochs=10):
+           ...
 
-.. code-block:: python
-
-   def fit(
-       self,
-       texts: t.List[str],
-       references: t.List[t.List[t.Tuple[int, int]]],
-       referents: t.List[t.List[t.Optional[t.Tuple[str, str]]]],
-       **kwargs
-   ) -> None:
-       """Train the resolver on annotated data."""
-       # Implement your training logic here
-       pass
-
-The ``fit()`` method can accept additional keyword arguments for training parameters like learning rate, batch size, or number of epochs. Once implemented, your custom modules can be trained using the project-level training methods described in the :doc:`training` guide.
+Calling ``fit()`` on a module that does not implement it raises a ``NotImplementedError``. :doc:`training` describes how the built-in modules are trained.

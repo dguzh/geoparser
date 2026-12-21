@@ -13,6 +13,8 @@
 
 A Python library for extracting place names from text and linking them to geographic locations.
 
+> **Version 0.7 changed how the library is used.** Results are read differently, and projects and the database behind them are gone. If you used an earlier version, the [migration guide](https://docs.geoparser.app/en/latest/migration.html) shows what to change. To keep using the previous interface, install `geoparser<0.7`.
+
 Geoparsing is split into two stages, and the library keeps them separate: a *recognizer* finds which words are place names, and a *resolver* decides which place each name refers to, choosing from the entries of a *gazetteer*. You supply the recognizer, the resolver, and the gazetteer explicitly, and each can be exchanged for another: a module can be replaced by one that works differently, pointed at a different underlying model, or fine-tuned on your own annotated data, and you can write a module of your own against a small interface. The library ships gazetteer configurations for the modern world and for Switzerland, and other geographic data becomes a gazetteer through a YAML configuration file, with no code to write.
 
 ## Installation
@@ -32,13 +34,13 @@ See the [installation guide](https://docs.geoparser.app/en/latest/installation.h
 ## Quick Start
 
 ```python
-from geoparser import Geoparser
+from geoparser import Gazetteer, Geoparser
 from geoparser.modules import SentenceTransformerResolver, SpacyRecognizer
 
 # Build a pipeline from a recognizer and a resolver
 geoparser = Geoparser(
     recognizer=SpacyRecognizer(),
-    resolver=SentenceTransformerResolver(gazetteer_name="geonames"),
+    resolver=SentenceTransformerResolver(gazetteer=Gazetteer("geonames")),
 )
 
 # Parse text
@@ -47,10 +49,10 @@ document = geoparser.parse(
 )
 
 # Access results
-for toponym in document.toponyms:
-    location = toponym.location  # None if the name could not be resolved
-    print(f"{toponym.text} -> {location.data['name']}, {location.data['country_name']} "
-          f"({location.data['latitude']}, {location.data['longitude']})")
+for toponym, feature in document:
+    if feature:  # False if the name could not be resolved
+        print(f"{toponym.text} -> {feature.data['name']}, {feature.data['country_name']} "
+              f"({feature.data['latitude']}, {feature.data['longitude']})")
 ```
 
 ```text
