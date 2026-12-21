@@ -250,7 +250,9 @@ to_records(documents) -> list[dict]         # one row per toponym: DataFrame, CS
 to_geojson(documents) -> dict               # one GeoJSON feature per resolved toponym: QGIS, GeoPandas, web maps
 ```
 
-GeoJSON requires WGS84 coordinates, so `to_geojson` converts geometries from the gazetteer's `crs` where it differs.
+GeoJSON requires WGS84 coordinates, so `to_geojson` converts geometries from the gazetteer's `crs` where it differs, and leaves out elevations.
+
+Both exports name a value after where it comes from in a document: `toponym.text`, `feature.identifier`, `feature.data.name`, `feature.metadata.score`. This keeps apart what the gazetteer calls an attribute, what a module calls a score and what the library provides, whatever names a gazetteer or module chooses. The column `document` is the position of the document in the input. The properties of a GeoJSON feature are the columns of its row in the table.
 
 ### The native format
 
@@ -264,11 +266,13 @@ One document per line, exactly as `Document.to_dict()` produces it. The file mir
 
 ### The description of a run
 
-A results file holds toponyms and features but not which recognizer, model and gazetteer produced them. `write_jsonl(..., description=geoparser.describe())` writes that dictionary to a sidecar next to the file (`results.jsonl` gets `results.meta.json`), so the two are created together. `read_description` reads it back. When appending, a description that differs from the existing sidecar is an error.
+A results file holds toponyms and features but not which recognizer, model and gazetteer produced them. `write_jsonl(..., description=geoparser.describe())` writes that dictionary to a sidecar next to the file (`results.jsonl` gets `results.meta.json`), so the two are created together. `read_description` reads it back. When appending, a description that differs from the existing sidecar is an error that names the differences. So is appending with a description to a file that has none. Replacing a file also replaces or removes its sidecar.
 
 ### The annotator
 
 Reading the annotator's export is not part of `io`. It lives in the annotator package, `geoparser.annotator.read_annotations(path) -> list[Document]`, and leaves with it when the annotator is rebuilt.
+
+The export marks a toponym with "no suitable location" differently from one that has not been annotated yet. Both are read as an absent feature, because a document has no other way to express it, and `read_annotations` warns about the latter.
 
 ### Other formats
 
@@ -285,12 +289,15 @@ evaluate_resolution(gold: Sequence[Sequence[Feature]], predicted: Sequence[Seque
 
 Each function checks that its two arguments align and raises if they do not.
 
-**Recognition.** The two arguments must cover the same number of texts. A predicted toponym is correct when a gold toponym has the same `start` and `end`. Result: precision, recall, F1.
+**Recognition.** The two arguments must cover the same number of texts. A predicted toponym is correct when a gold toponym has the same `start` and `end`. Result: precision, recall, F1 and the counts they are computed from. If neither side has any toponyms, all three are 1, as in [GERBIL](https://github.com/dice-group/gerbil/wiki/Precision,-Recall-and-F1-measure).
 
 **Resolution.** The two arguments must have the same shape: the same number of features for each text, since both describe the same toponyms.
 
 - *Accuracy:* a prediction is correct when it equals the gold feature. That includes agreeing that there is no entry.
-- *Accuracy within `distance_km`, mean and median error distance:* computed over the toponyms where both features exist, as the great-circle distance between their geometries, converted to WGS84 where the gazetteer's `crs` differs. 161 km (100 miles) is the usual threshold in the geoparsing literature.
+- *Accuracy within a distance:* the share of toponyms resolved to a place within `distance_km` of the correct one. 161 km (100 miles) is the usual threshold in the geoparsing literature. It is computed over the toponyms whose gold feature has a geometry. A toponym the resolver leaves unresolved counts as wrong, so leaving out the difficult ones does not improve the score.
+- *Mean and median error distance:* computed over the toponyms where both features have a geometry, since there is no distance otherwise.
+
+The result includes how many toponyms there are, how many of them are located in the gold standard, and how many could be measured. Distances are taken on the earth's surface between the centers of the geometries, converted to WGS84 where the gazetteer's `crs` differs.
 
 Passing two resolvers' outputs measures their agreement instead of their accuracy.
 
@@ -602,7 +609,7 @@ These raise and do nothing else. They can be deleted in a later release.
 - **Documents saved on their own carry no identifier.** Lines in a results file correspond to the input by position only.
 - **The sidecar can be separated from its results file.**
 - **There is no single score for a pipeline on raw text.** Published end-to-end figures cannot be reproduced with the library alone. The two stage scores do not multiply into one either, because a resolver's accuracy on gold toponyms can differ from its accuracy on the toponyms a recognizer finds.
-- **The annotator's export does not distinguish "no entry" from "skipped".** `read_annotations` has to read both as an absent feature.
+- **A toponym that was not annotated with a location cannot be told from one without an entry** once the annotator's export has been read. `read_annotations` warns about it.
 
 ## Deferred
 
