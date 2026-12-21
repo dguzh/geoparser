@@ -172,9 +172,13 @@ class Resolver(Module):
 - **Both modules start from the same input,** a list of texts. The resolver additionally takes the toponyms, one list per text.
 - **Every result is aligned with its input by position.** `predict(texts)[i]` belongs to `texts[i]`; a resolver's `[i][j]` belongs to `toponyms[i][j]`.
 - **`fit` is optional.** The base implementation raises `NotImplementedError`.
-- **`Module` keeps `config`,** captured through `super().__init__(**config)` as today, for `Geoparser.describe()`. The `NAME` attribute and the `id` hash are removed.
+- **`Module` keeps `config`,** captured through `super().__init__(**config)` as today, for `Geoparser.describe()`. A gazetteer in it is recorded by name and build date. The `NAME` attribute and the `id` hash are removed.
 
 `SentenceTransformerResolver` keeps its caches of token counts and embeddings between calls, as today. Its cache of parsed spaCy documents is cleared after each `predict`: it is by far the largest per text, helps mainly within one call, and would grow without limit in `pipe`.
+
+**Texts reach a module exactly as the user gave them,** and offsets count characters of that text. The released version converts Windows line endings (`\r\n`) before storing a text, so its offsets differ from the user's original by one character per line break. The built-in modules convert line endings internally, because models and name lookup behave differently on them, and translate offsets back. Authors of other modules decide for themselves.
+
+**Training a resolver** skips toponyms with an absent feature, and raises an error for features from a gazetteer other than its own.
 
 Compared with the released interface:
 
@@ -195,6 +199,8 @@ What changes is how a resolver gets one. It is given the gazetteer, not its name
 ```python
 SentenceTransformerResolver(gazetteer=Gazetteer("geonames"))
 ```
+
+Without one, `SentenceTransformerResolver` uses GeoNames, because its default model was fine-tuned on GeoNames.
 
 `Gazetteer.gazetteer_name` becomes `Gazetteer.name`.
 
@@ -219,9 +225,9 @@ class Geoparser:
 - **Both modules are required.** A geoparser is the composition of the two stages. To run one stage, call the module.
 - **The input is text and only text.**
 - **`parse` mirrors its input:** one text gives one document, a sequence gives a list in the same order. Module `predict` is batch-only.
-- **`parse` is `predict`, `predict`, assemble.** Assembling constructs the documents, which is where a module's output is validated.
-- **`pipe` is lazy** and yields documents in input order.
-- **`describe` returns the configuration of a run** as a plain dictionary: library version, each module's name and config, and the gazetteer's name and build date. The build date matters because two installations of the same gazetteer can hold different data.
+- **`parse` is `predict`, `predict`, assemble.** Toponyms are checked before they reach the resolver, so a mistake in a recognizer is reported before any time is spent resolving.
+- **`pipe` is lazy** and yields documents in input order. The progress bars of the built-in resolver stay, per batch.
+- **`describe` returns the configuration of a run** as a plain dictionary: library version, and each module's name and config. A resolver's config names its gazetteer and the date it was built. The date matters because two installations of the same gazetteer can hold different data.
 
 ## I/O
 
@@ -514,7 +520,7 @@ class PopulationResolver(Resolver):
     """Pick the most populous feature with exactly this name."""
 
     def __init__(self, gazetteer: Gazetteer):
-        super().__init__(gazetteer=gazetteer.name)
+        super().__init__(gazetteer=gazetteer)
         self.gazetteer = gazetteer
 
     def predict(self, texts, toponyms):
