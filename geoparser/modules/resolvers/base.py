@@ -1,49 +1,54 @@
 import typing as t
 from abc import abstractmethod
 
+from geoparser.document import Toponym
+from geoparser.gazetteer import Feature
 from geoparser.modules.module import Module
 
 
 class Resolver(Module):
     """
-    Abstract class for modules that perform reference resolution.
+    Abstract base class of modules that find the feature a toponym refers to.
 
-    These modules link recognized references to specific referents in a gazetteer.
-    They are completely database-agnostic and operate only on raw text data.
+    Subclasses implement ``predict``. Implementing ``fit`` is optional.
     """
-
-    # This base class should have NAME set to None since it should not be instantiated directly
-    NAME = None
-
-    def __init__(self, **kwargs):
-        """
-        Initialize a resolution module.
-
-        Args:
-            **kwargs: Configuration parameters for this module
-        """
-        super().__init__(**kwargs)
 
     @abstractmethod
     def predict(
-        self, texts: t.List[str], references: t.List[t.List[t.Tuple[int, int]]]
-    ) -> t.List[t.List[t.Union[t.Tuple[str, str], None]]]:
+        self,
+        texts: t.Sequence[str],
+        toponyms: t.Sequence[t.Sequence[Toponym]],
+    ) -> t.List[t.List[Feature]]:
         """
-        Predict referents for multiple references across multiple documents.
-
-        This abstract method must be implemented by child classes.
+        Find the feature each toponym refers to.
 
         Args:
-            texts: List of document text strings
-            references: List of lists of tuples containing (start, end) positions of references.
-                       Each inner list corresponds to references in one document at the same index in texts.
+            texts: The texts, exactly as the user gave them
+            toponyms: The toponyms in each text
 
         Returns:
-            A list of lists where each inner list corresponds to referents for references in one
-            document. Each element at position [i][j] is the referent (or None) for the reference
-            at position [i][j] in the input. Each element is either a tuple (gazetteer_name,
-            identifier) for a successfully resolved reference, or None to indicate that prediction
-            is not available for that specific reference (e.g., missing data, unsupported format,
-            etc.). The gazetteer_name identifies which gazetteer the identifier refers to, and the
-            identifier is the value used to identify the referent in that gazetteer.
+            One feature per toponym, in the same shape as the toponyms. For a
+            toponym that is not resolved this is a feature with the identifier
+            None.
         """
+
+    def fit(
+        self,
+        texts: t.Sequence[str],
+        toponyms: t.Sequence[t.Sequence[Toponym]],
+        features: t.Sequence[t.Sequence[Feature]],
+        **options: t.Any,
+    ) -> None:
+        """
+        Train the resolver.
+
+        Args:
+            texts: The texts to train on
+            toponyms: The toponyms in each text
+            features: The feature each toponym refers to
+            **options: Options of the training
+
+        Raises:
+            NotImplementedError: If the resolver cannot be trained
+        """
+        raise NotImplementedError(f"{type(self).__name__} cannot be trained")

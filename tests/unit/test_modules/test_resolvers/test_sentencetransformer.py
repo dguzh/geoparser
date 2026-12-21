@@ -1,1380 +1,356 @@
 """
 Unit tests for geoparser/modules/resolvers/sentencetransformer.py
 
-Tests the SentenceTransformerResolver module with mocked dependencies.
+Tests the resolver with a small gazetteer and stand-ins for the language models:
+the embedding of a text counts its words, so texts sharing words are similar.
 """
 
-from unittest.mock import Mock, patch
+import re
+import zlib
+from unittest.mock import Mock
 
 import pytest
+import spacy
 import torch
 
+from geoparser.document import Toponym
+from geoparser.gazetteer import Feature, Gazetteer
+from geoparser.modules.resolvers import sentencetransformer as module
+from geoparser.modules.resolvers.sentencetransformer import (
+    SentenceTransformerResolver,
+)
+
+FEATURES = [
+    {
+        "identifier": "1",
+        "data": {
+            "name": "Paris",
+            "feature_name": "capital",
+            "country_name": "France",
+            "admin1_name": "Ile-de-France",
+        },
+        "names": ["Paris", "Lutetia"],
+    },
+    {
+        "identifier": "2",
+        "data": {"name": "Paris", "feature_name": "city", "country_name": "Texas"},
+        "names": ["Paris"],
+    },
+    {
+        "identifier": "3",
+        "data": {"name": "New York City", "feature_name": "city"},
+        "names": ["New York City"],
+    },
+]
+
+
+class StandInTransformer:
+    """Embeds texts by counting their words."""
+
+    max_seq_length = 256
+
+    def __init__(self, model_name):
+        self.model_name = model_name
+        self.encoded = []
+
+    def get_max_seq_length(self):
+        return self.max_seq_length
+
+    def encode(self, texts, **kwargs):
+        self.encoded.extend(texts)
+        embeddings = torch.zeros(len(texts), 512)
+        for row, text in enumerate(texts):
+            for word in re.findall(r"\w+", text.lower()):
+                embeddings[row, zlib.crc32(word.encode()) % 512] += 1
+        return embeddings
+
+
+@pytest.fixture
+def make_resolver(make_artifact, monkeypatch):
+    """Factory for resolvers that load stand-ins instead of models."""
+    sentence_splitter = spacy.blank("en")
+    sentence_splitter.add_pipe("sentencizer")
+    tokenizer = Mock()
+    tokenizer.tokenize.side_effect = str.split
+    tokenizers = Mock()
+    tokenizers.from_pretrained.return_value = tokenizer
+    monkeypatch.setattr(module, "SentenceTransformer", StandInTransformer)
+    monkeypatch.setattr(module, "AutoTokenizer", tokenizers)
+    monkeypatch.setattr(module.spacy, "load", Mock(return_value=sentence_splitter))
+    make_artifact(name="geonames", features=FEATURES)
+
+    def _make(**kwargs):
+        kwargs.setdefault("min_similarity", 0.1)
+        return SentenceTransformerResolver(**kwargs)
+
+    return _make
+
+
+def find(text, *names):
+    """The toponyms with these names in a text."""
+    return [Toponym(n, text.index(n), text.index(n) + len(n)) for n in names]
+
 
 @pytest.mark.unit
-class TestSentenceTransformerResolverInitialization:
-    """Test SentenceTransformerResolver initialization."""
+class TestInitialization:
+    """Test the creation of resolvers."""
 
-    @patch("geoparser.modules.resolvers.sentencetransformer.spacy.load")
-    @patch(
-        "geoparser.modules.resolvers.sentencetransformer.AutoTokenizer.from_pretrained"
-    )
-    @patch("geoparser.modules.resolvers.sentencetransformer.SentenceTransformer")
-    @patch("geoparser.modules.resolvers.sentencetransformer.Gazetteer")
-    def test_creates_with_default_parameters(
-        self, mock_gazetteer, mock_transformer, mock_tokenizer, mock_spacy_load
-    ):
-        """Test that SentenceTransformerResolver can be created with default parameters."""
-        # Arrange
-        from geoparser.modules.resolvers.sentencetransformer import (
-            SentenceTransformerResolver,
-        )
+    def test_uses_geonames_by_default(self, make_resolver):
+        """The default model was fine-tuned on GeoNames."""
+        assert make_resolver().gazetteer.name == "geonames"
 
-        # Act
-        resolver = SentenceTransformerResolver()
+    def test_uses_the_given_gazetteer(self, make_resolver, make_artifact):
+        """The gazetteer is passed as an object."""
+        make_artifact(name="other")
+        gazetteer = Gazetteer("other")
 
-        # Assert
-        assert resolver.name == "SentenceTransformerResolver"
-        assert resolver.model_name == "dguzh/geo-all-MiniLM-L6-v2"
-        assert resolver.gazetteer_name == "geonames"
-        assert resolver.min_similarity == 0.6
-        assert resolver.max_tiers == 3
+        resolver = make_resolver(gazetteer=gazetteer, attribute_map={"name": "name"})
 
-    @patch("geoparser.modules.resolvers.sentencetransformer.spacy.load")
-    @patch(
-        "geoparser.modules.resolvers.sentencetransformer.AutoTokenizer.from_pretrained"
-    )
-    @patch("geoparser.modules.resolvers.sentencetransformer.SentenceTransformer")
-    @patch("geoparser.modules.resolvers.sentencetransformer.Gazetteer")
-    def test_creates_with_custom_parameters(
-        self, mock_gazetteer, mock_transformer, mock_tokenizer, mock_spacy_load
-    ):
-        """Test that SentenceTransformerResolver can be created with custom parameters."""
-        # Arrange
-        from geoparser.modules.resolvers.sentencetransformer import (
-            SentenceTransformerResolver,
-        )
+        assert resolver.gazetteer is gazetteer
 
-        custom_map = {
-            "name": "name",
-            "type": "type",
-            "level1": "level1",
-            "level2": "level2",
-            "level3": "level3",
+    def test_records_its_configuration(self, make_resolver):
+        """The configuration names the gazetteer and when it was built."""
+        assert make_resolver(max_tiers=2).config == {
+            "model_name": "dguzh/geo-all-MiniLM-L6-v2",
+            "gazetteer": {
+                "name": "geonames",
+                "created_at": "2026-01-01T00:00:00+00:00",
+            },
+            "min_similarity": 0.1,
+            "max_tiers": 2,
+            "attribute_map": None,
         }
 
-        # Act
-        resolver = SentenceTransformerResolver(
-            model_name="custom-model",
-            gazetteer_name="custom-gazetteer",
-            min_similarity=0.8,
-            max_tiers=5,
-            attribute_map=custom_map,
-        )
-
-        # Assert
-        assert resolver.model_name == "custom-model"
-        assert resolver.gazetteer_name == "custom-gazetteer"
-        assert resolver.min_similarity == 0.8
-        assert resolver.max_tiers == 5
-
-    @patch("geoparser.modules.resolvers.sentencetransformer.spacy.load")
-    @patch(
-        "geoparser.modules.resolvers.sentencetransformer.AutoTokenizer.from_pretrained"
-    )
-    @patch("geoparser.modules.resolvers.sentencetransformer.SentenceTransformer")
-    @patch("geoparser.modules.resolvers.sentencetransformer.Gazetteer")
-    def test_config_contains_all_parameters(
-        self, mock_gazetteer, mock_transformer, mock_tokenizer, mock_spacy_load
+    def test_reports_a_missing_gazetteer_before_loading_models(
+        self, make_artifact, monkeypatch
     ):
-        """Test that config stores all initialization parameters."""
-        # Arrange
-        from geoparser.modules.resolvers.sentencetransformer import (
-            SentenceTransformerResolver,
-        )
+        """No time is spent on models if GeoNames is not installed."""
+        transformer = Mock()
+        monkeypatch.setattr(module, "SentenceTransformer", transformer)
 
-        custom_map = {
-            "name": "name",
-            "type": "type",
-            "level1": "level1",
-            "level2": "level2",
-            "level3": "level3",
-        }
+        with pytest.raises(ValueError, match="'geonames' is not installed"):
+            SentenceTransformerResolver()
+        transformer.assert_not_called()
 
-        # Act
-        resolver = SentenceTransformerResolver(
-            model_name="test-model",
-            gazetteer_name="test-gazetteer",
-            min_similarity=0.75,
-            max_tiers=4,
-            attribute_map=custom_map,
-        )
-
-        # Assert
-        assert resolver.config["model_name"] == "test-model"
-        assert resolver.config["gazetteer_name"] == "test-gazetteer"
-        assert resolver.config["min_similarity"] == 0.75
-        assert resolver.config["max_tiers"] == 4
-
-    @patch("geoparser.modules.resolvers.sentencetransformer.spacy.load")
-    @patch(
-        "geoparser.modules.resolvers.sentencetransformer.AutoTokenizer.from_pretrained"
-    )
-    @patch("geoparser.modules.resolvers.sentencetransformer.SentenceTransformer")
-    @patch("geoparser.modules.resolvers.sentencetransformer.Gazetteer")
-    def test_loads_sentence_transformer_model(
-        self, mock_gazetteer, mock_transformer_class, mock_tokenizer, mock_spacy_load
+    def test_requires_an_attribute_map_for_other_gazetteers(
+        self, make_resolver, make_artifact
     ):
-        """Test that SentenceTransformer model is loaded."""
-        # Arrange
-        from geoparser.modules.resolvers.sentencetransformer import (
-            SentenceTransformerResolver,
-        )
+        """The resolver cannot guess what the attributes of a gazetteer mean."""
+        make_artifact(name="other")
 
-        # Act
-        resolver = SentenceTransformerResolver(model_name="test-model")
+        with pytest.raises(ValueError, match="Gazetteer 'other' is not configured"):
+            make_resolver(gazetteer=Gazetteer("other"))
 
-        # Assert
-        mock_transformer_class.assert_called_once_with("test-model")
-
-    @patch("geoparser.modules.resolvers.sentencetransformer.spacy.load")
-    @patch(
-        "geoparser.modules.resolvers.sentencetransformer.AutoTokenizer.from_pretrained"
-    )
-    @patch("geoparser.modules.resolvers.sentencetransformer.SentenceTransformer")
-    @patch("geoparser.modules.resolvers.sentencetransformer.Gazetteer")
-    def test_loads_tokenizer(
-        self, mock_gazetteer, mock_transformer, mock_tokenizer, mock_spacy_load
+    def test_downloads_the_sentence_splitter_if_missing(
+        self, make_resolver, monkeypatch
     ):
-        """Test that AutoTokenizer is loaded."""
-        # Arrange
-        from geoparser.modules.resolvers.sentencetransformer import (
-            SentenceTransformerResolver,
+        """The spaCy model is downloaded on first use."""
+        nlp, download = spacy.blank("en"), Mock()
+        monkeypatch.setattr(
+            module.spacy, "load", Mock(side_effect=[OSError("missing"), nlp])
+        )
+        monkeypatch.setattr(module.spacy.cli, "download", download)
+
+        assert make_resolver().nlp is nlp
+        download.assert_called_once_with("xx_sent_ud_sm")
+
+
+@pytest.mark.unit
+class TestPredict:
+    """Test the resolution of toponyms."""
+
+    def test_context_decides_between_candidates(self, make_resolver):
+        """The same name resolves differently in different contexts."""
+        texts = ["Paris is the capital of France", "Paris is a city in Texas"]
+
+        features = make_resolver().predict(texts, [find(t, "Paris") for t in texts])
+
+        assert features == [[Feature("geonames", "1")], [Feature("geonames", "2")]]
+
+    def test_similarity_is_in_the_metadata(self, make_resolver):
+        """The score tells how sure the resolver was."""
+        text = "Paris is the capital of France"
+
+        feature = make_resolver().predict([text], [find(text, "Paris")])[0][0]
+
+        assert 0.1 <= feature.metadata["score"] <= 1
+
+    def test_mirrors_the_shape_of_the_toponyms(self, make_resolver):
+        """There is one list per text and one feature per toponym."""
+        texts = ["Paris and Lutetia", "nothing", "New York City"]
+        toponyms = [find(texts[0], "Paris", "Lutetia"), [], find(texts[2], texts[2])]
+
+        features = make_resolver().predict(texts, toponyms)
+
+        assert [len(found) for found in features] == [2, 0, 1]
+
+    def test_no_texts(self, make_resolver):
+        """Without texts there is nothing to resolve."""
+        assert make_resolver().predict([], []) == []
+
+    def test_unknown_name_gives_an_absent_feature(self, make_resolver):
+        """A toponym without candidates is not None, and names the gazetteer."""
+        feature = make_resolver().predict(["Qqq"], [find("Qqq", "Qqq")])[0][0]
+
+        assert feature == Feature("geonames", None)
+
+    def test_candidates_below_the_threshold_give_an_absent_feature(self, make_resolver):
+        """A candidate that is not similar enough is not chosen."""
+        text = "Paris is the capital of France"
+
+        features = make_resolver(min_similarity=0.99).predict(
+            [text], [find(text, "Paris")]
         )
 
-        # Act
-        resolver = SentenceTransformerResolver(model_name="test-model")
+        assert not features[0][0]
 
-        # Assert
-        mock_tokenizer.assert_called_once_with("test-model")
+    def test_expands_the_search_until_something_is_found(self, make_resolver):
+        """A misspelled name is found with a less restrictive search."""
+        text = "Pariss is the capital of France"
 
-    @patch("geoparser.modules.resolvers.sentencetransformer.spacy.load")
-    @patch(
-        "geoparser.modules.resolvers.sentencetransformer.AutoTokenizer.from_pretrained"
-    )
-    @patch("geoparser.modules.resolvers.sentencetransformer.SentenceTransformer")
-    @patch("geoparser.modules.resolvers.sentencetransformer.Gazetteer")
-    def test_loads_spacy_sentence_splitter(
-        self, mock_gazetteer, mock_transformer, mock_tokenizer, mock_spacy_load
-    ):
-        """Test that spaCy sentence splitter model is loaded."""
-        # Arrange
-        from geoparser.modules.resolvers.sentencetransformer import (
-            SentenceTransformerResolver,
-        )
+        features = make_resolver().predict([text], [find(text, "Pariss")])
 
-        # Act
-        resolver = SentenceTransformerResolver()
+        assert features[0][0] == Feature("geonames", "1")
 
-        # Assert
-        mock_spacy_load.assert_called_once_with("xx_sent_ud_sm")
+    @pytest.mark.parametrize("newline", ["\n", "\r\n", "\r"])
+    def test_line_endings_make_no_difference(self, make_resolver, newline):
+        """A name broken across lines is found with any kind of line ending."""
+        text = f"One{newline}Two{newline}New{newline}York City"
+        resolver = make_resolver()
 
-    @patch("geoparser.modules.resolvers.sentencetransformer.spacy.load")
-    @patch(
-        "geoparser.modules.resolvers.sentencetransformer.AutoTokenizer.from_pretrained"
-    )
-    @patch("geoparser.modules.resolvers.sentencetransformer.SentenceTransformer")
-    @patch("geoparser.modules.resolvers.sentencetransformer.Gazetteer")
-    def test_initializes_gazetteer(
-        self, mock_gazetteer_class, mock_transformer, mock_tokenizer, mock_spacy_load
-    ):
-        """Test that Gazetteer is initialized."""
-        # Arrange
-        from geoparser.modules.resolvers.sentencetransformer import (
-            SentenceTransformerResolver,
-        )
+        features = resolver.predict([text], [find(text, f"New{newline}York City")])
 
-        custom_map = {
-            "name": "name",
-            "type": "type",
-            "level1": "level1",
-            "level2": "level2",
-            "level3": "level3",
-        }
+        assert features[0][0] == Feature("geonames", "3")
+        assert "One\nTwo\nNew\nYork City" in resolver.transformer.encoded
 
-        # Act
-        resolver = SentenceTransformerResolver(
-            gazetteer_name="test-gazetteer", attribute_map=custom_map
-        )
 
-        # Assert
-        mock_gazetteer_class.assert_called_once_with("test-gazetteer")
+@pytest.mark.unit
+class TestCaches:
+    """Test what is kept between calls."""
 
-    @patch("geoparser.modules.resolvers.sentencetransformer.spacy.load")
-    @patch(
-        "geoparser.modules.resolvers.sentencetransformer.AutoTokenizer.from_pretrained"
-    )
-    @patch("geoparser.modules.resolvers.sentencetransformer.SentenceTransformer")
-    @patch("geoparser.modules.resolvers.sentencetransformer.Gazetteer")
-    def test_initializes_empty_caches(
-        self, mock_gazetteer, mock_transformer, mock_tokenizer, mock_spacy_load
-    ):
-        """Test that all caches are initialized as empty dictionaries."""
-        # Arrange
-        from geoparser.modules.resolvers.sentencetransformer import (
-            SentenceTransformerResolver,
-        )
+    LONG_TEXT = "Paris is the capital of France. " + "Nothing happens here. " * 100
 
-        # Act
-        resolver = SentenceTransformerResolver()
+    def test_nothing_is_embedded_twice(self, make_resolver):
+        """Contexts and candidates are only embedded once."""
+        text = "Paris is the capital of France"
+        resolver = make_resolver()
+        resolver.predict([text], [find(text, "Paris")])
+        encoded = list(resolver.transformer.encoded)
 
-        # Assert
-        assert resolver.doc_tokens == {}
+        resolver.predict([text], [find(text, "Paris")])
+
+        assert len(encoded) == 3
+        assert resolver.transformer.encoded == encoded
+
+    def test_parsed_texts_are_not_kept(self, make_resolver):
+        """Parsed texts are large, and would accumulate over a corpus."""
+        resolver = make_resolver()
+        resolver.nlp = Mock(side_effect=resolver.nlp)
+
+        resolver.predict([self.LONG_TEXT], [find(self.LONG_TEXT, "Paris", "France")])
+
+        assert resolver.nlp.call_count == 1
         assert resolver.doc_objects == {}
-        assert resolver.context_embeddings == {}
-        assert resolver.candidate_embeddings == {}
-
-    @patch("geoparser.modules.resolvers.sentencetransformer.spacy.load")
-    @patch(
-        "geoparser.modules.resolvers.sentencetransformer.AutoTokenizer.from_pretrained"
-    )
-    @patch("geoparser.modules.resolvers.sentencetransformer.SentenceTransformer")
-    @patch("geoparser.modules.resolvers.sentencetransformer.Gazetteer")
-    def test_different_configs_produce_different_ids(
-        self, mock_gazetteer, mock_transformer, mock_tokenizer, mock_spacy_load
-    ):
-        """Test that different configurations produce different module IDs."""
-        # Arrange
-        from geoparser.modules.resolvers.sentencetransformer import (
-            SentenceTransformerResolver,
-        )
-
-        # Act
-        resolver1 = SentenceTransformerResolver(min_similarity=0.6)
-        resolver2 = SentenceTransformerResolver(min_similarity=0.7)
-
-        # Assert
-        assert resolver1.id != resolver2.id
-
-    @patch("geoparser.modules.resolvers.sentencetransformer.spacy.load")
-    @patch(
-        "geoparser.modules.resolvers.sentencetransformer.AutoTokenizer.from_pretrained"
-    )
-    @patch("geoparser.modules.resolvers.sentencetransformer.SentenceTransformer")
-    @patch("geoparser.modules.resolvers.sentencetransformer.Gazetteer")
-    def test_same_config_produces_same_id(
-        self, mock_gazetteer, mock_transformer, mock_tokenizer, mock_spacy_load
-    ):
-        """Test that same configuration produces same module ID."""
-        # Arrange
-        from geoparser.modules.resolvers.sentencetransformer import (
-            SentenceTransformerResolver,
-        )
-
-        # Act
-        resolver1 = SentenceTransformerResolver(
-            model_name="model1",
-            gazetteer_name="geonames",
-            min_similarity=0.6,
-            max_tiers=3,
-        )
-        resolver2 = SentenceTransformerResolver(
-            model_name="model1",
-            gazetteer_name="geonames",
-            min_similarity=0.6,
-            max_tiers=3,
-        )
-
-        # Assert
-        assert resolver1.id == resolver2.id
-
-    @patch("geoparser.modules.resolvers.sentencetransformer.spacy.load")
-    @patch(
-        "geoparser.modules.resolvers.sentencetransformer.AutoTokenizer.from_pretrained"
-    )
-    @patch("geoparser.modules.resolvers.sentencetransformer.SentenceTransformer")
-    @patch("geoparser.modules.resolvers.sentencetransformer.Gazetteer")
-    def test_accepts_custom_attribute_map(
-        self, mock_gazetteer, mock_transformer, mock_tokenizer, mock_spacy_load
-    ):
-        """Test that custom attribute_map is accepted and stored."""
-        # Arrange
-        from geoparser.modules.resolvers.sentencetransformer import (
-            SentenceTransformerResolver,
-        )
-
-        custom_map = {
-            "name": "custom_name",
-            "type": "custom_type",
-            "level1": "custom_level1",
-            "level2": "custom_level2",
-            "level3": "custom_level3",
-        }
-
-        # Act
-        resolver = SentenceTransformerResolver(
-            gazetteer_name="custom_gazetteer", attribute_map=custom_map
-        )
-
-        # Assert
-        assert resolver.attribute_map == custom_map
-
-    @patch("geoparser.modules.resolvers.sentencetransformer.spacy.load")
-    @patch(
-        "geoparser.modules.resolvers.sentencetransformer.AutoTokenizer.from_pretrained"
-    )
-    @patch("geoparser.modules.resolvers.sentencetransformer.SentenceTransformer")
-    @patch("geoparser.modules.resolvers.sentencetransformer.Gazetteer")
-    def test_raises_error_for_unknown_gazetteer_without_attribute_map(
-        self, mock_gazetteer, mock_transformer, mock_tokenizer, mock_spacy_load
-    ):
-        """Test that error is raised for unknown gazetteer when no attribute_map provided."""
-        # Arrange
-        from geoparser.modules.resolvers.sentencetransformer import (
-            SentenceTransformerResolver,
-        )
-
-        # Act & Assert
-        with pytest.raises(
-            ValueError, match="not configured in GAZETTEER_ATTRIBUTE_MAP"
-        ):
-            SentenceTransformerResolver(gazetteer_name="unknown_gazetteer")
-
-    @patch("geoparser.modules.resolvers.sentencetransformer.spacy.load")
-    @patch(
-        "geoparser.modules.resolvers.sentencetransformer.AutoTokenizer.from_pretrained"
-    )
-    @patch("geoparser.modules.resolvers.sentencetransformer.SentenceTransformer")
-    @patch("geoparser.modules.resolvers.sentencetransformer.Gazetteer")
-    def test_uses_gazetteer_attribute_map_when_no_custom_map(
-        self, mock_gazetteer, mock_transformer, mock_tokenizer, mock_spacy_load
-    ):
-        """Test that GAZETTEER_ATTRIBUTE_MAP is used when no custom map provided."""
-        # Arrange
-        from geoparser.modules.resolvers.sentencetransformer import (
-            SentenceTransformerResolver,
-        )
-
-        # Act
-        resolver = SentenceTransformerResolver(gazetteer_name="geonames")
-
-        # Assert
-        expected_map = SentenceTransformerResolver.GAZETTEER_ATTRIBUTE_MAP["geonames"]
-        assert resolver.attribute_map == expected_map
-
-    @patch("geoparser.modules.resolvers.sentencetransformer.spacy.load")
-    @patch(
-        "geoparser.modules.resolvers.sentencetransformer.AutoTokenizer.from_pretrained"
-    )
-    @patch("geoparser.modules.resolvers.sentencetransformer.SentenceTransformer")
-    @patch("geoparser.modules.resolvers.sentencetransformer.Gazetteer")
-    def test_validate_and_set_attribute_map_returns_custom_map(
-        self, mock_gazetteer, mock_transformer, mock_tokenizer, mock_spacy_load
-    ):
-        """Test that _validate_and_set_attribute_map returns custom map when provided."""
-        # Arrange
-        from geoparser.modules.resolvers.sentencetransformer import (
-            SentenceTransformerResolver,
-        )
-
-        custom_map = {
-            "name": "test_name",
-            "type": "test_type",
-            "level1": "test_level1",
-            "level2": "test_level2",
-            "level3": "test_level3",
-        }
-
-        # Act
-        resolver = SentenceTransformerResolver(
-            gazetteer_name="any-gazetteer", attribute_map=custom_map
-        )
-        result = resolver._validate_and_set_attribute_map("any-gazetteer", custom_map)
-
-        # Assert
-        assert result == custom_map
-
-    @patch("geoparser.modules.resolvers.sentencetransformer.spacy.load")
-    @patch(
-        "geoparser.modules.resolvers.sentencetransformer.AutoTokenizer.from_pretrained"
-    )
-    @patch("geoparser.modules.resolvers.sentencetransformer.SentenceTransformer")
-    @patch("geoparser.modules.resolvers.sentencetransformer.Gazetteer")
-    def test_validate_and_set_attribute_map_looks_up_configured_gazetteer(
-        self, mock_gazetteer, mock_transformer, mock_tokenizer, mock_spacy_load
-    ):
-        """Test that _validate_and_set_attribute_map looks up configured gazetteer."""
-        # Arrange
-        from geoparser.modules.resolvers.sentencetransformer import (
-            SentenceTransformerResolver,
-        )
-
-        # Act
-        resolver = SentenceTransformerResolver(gazetteer_name="geonames")
-        result = resolver._validate_and_set_attribute_map("geonames", None)
-
-        # Assert
-        expected_map = SentenceTransformerResolver.GAZETTEER_ATTRIBUTE_MAP["geonames"]
-        assert result == expected_map
-
-    @patch("geoparser.modules.resolvers.sentencetransformer.spacy.load")
-    @patch(
-        "geoparser.modules.resolvers.sentencetransformer.AutoTokenizer.from_pretrained"
-    )
-    @patch("geoparser.modules.resolvers.sentencetransformer.SentenceTransformer")
-    @patch("geoparser.modules.resolvers.sentencetransformer.Gazetteer")
-    def test_validate_and_set_attribute_map_raises_for_unknown_gazetteer(
-        self, mock_gazetteer, mock_transformer, mock_tokenizer, mock_spacy_load
-    ):
-        """Test that _validate_and_set_attribute_map raises error for unknown gazetteer."""
-        # Arrange
-        from geoparser.modules.resolvers.sentencetransformer import (
-            SentenceTransformerResolver,
-        )
-
-        # Create a resolver first (to access the method)
-        resolver = SentenceTransformerResolver(
-            gazetteer_name="geonames"
-        )  # Use valid gazetteer
-
-        # Act & Assert
-        with pytest.raises(
-            ValueError, match="not configured in GAZETTEER_ATTRIBUTE_MAP"
-        ):
-            resolver._validate_and_set_attribute_map("unknown_gazetteer", None)
-
-    @patch("geoparser.modules.resolvers.sentencetransformer.spacy.cli.download")
-    @patch("geoparser.modules.resolvers.sentencetransformer.spacy.load")
-    @patch(
-        "geoparser.modules.resolvers.sentencetransformer.AutoTokenizer.from_pretrained"
-    )
-    @patch("geoparser.modules.resolvers.sentencetransformer.SentenceTransformer")
-    @patch("geoparser.modules.resolvers.sentencetransformer.Gazetteer")
-    def test_downloads_spacy_model_if_not_found(
-        self,
-        mock_gazetteer,
-        mock_transformer,
-        mock_tokenizer,
-        mock_spacy_load,
-        mock_download,
-    ):
-        """Test that spaCy model is automatically downloaded if not found."""
-        # Arrange
-        from geoparser.modules.resolvers.sentencetransformer import (
-            SentenceTransformerResolver,
-        )
-
-        mock_nlp = Mock()
-
-        # First call raises OSError (model not found), second call succeeds
-        mock_spacy_load.side_effect = [OSError("Model not found"), mock_nlp]
-
-        # Act
-        resolver = SentenceTransformerResolver()
-
-        # Assert
-        mock_download.assert_called_once_with("xx_sent_ud_sm")
-        assert mock_spacy_load.call_count == 2
-        assert resolver.nlp == mock_nlp
-
-    @patch("geoparser.modules.resolvers.sentencetransformer.spacy.load")
-    @patch(
-        "geoparser.modules.resolvers.sentencetransformer.AutoTokenizer.from_pretrained"
-    )
-    @patch("geoparser.modules.resolvers.sentencetransformer.SentenceTransformer")
-    @patch("geoparser.modules.resolvers.sentencetransformer.Gazetteer")
-    def test_does_not_download_spacy_model_if_exists(
-        self, mock_gazetteer, mock_transformer, mock_tokenizer, mock_spacy_load
-    ):
-        """Test that spaCy model is not downloaded if it already exists."""
-        # Arrange
-        from geoparser.modules.resolvers.sentencetransformer import (
-            SentenceTransformerResolver,
-        )
-
-        mock_nlp = Mock()
-        mock_spacy_load.return_value = mock_nlp
-
-        # Act
-        resolver = SentenceTransformerResolver()
-
-        # Assert
-        # spacy.load should be called only once (no download needed)
-        assert mock_spacy_load.call_count == 1
-        assert resolver.nlp == mock_nlp
 
 
 @pytest.mark.unit
-class TestSentenceTransformerResolverPredict:
-    """Test SentenceTransformerResolver predict method."""
+class TestExtractContext:
+    """Test the choice of the context of a toponym."""
 
-    @patch("geoparser.modules.resolvers.sentencetransformer.spacy.load")
-    @patch(
-        "geoparser.modules.resolvers.sentencetransformer.AutoTokenizer.from_pretrained"
-    )
-    @patch("geoparser.modules.resolvers.sentencetransformer.SentenceTransformer")
-    @patch("geoparser.modules.resolvers.sentencetransformer.Gazetteer")
-    def test_handles_empty_text_list(
-        self, mock_gazetteer, mock_transformer, mock_tokenizer, mock_spacy_load
-    ):
-        """Test that predict handles empty text list."""
-        # Arrange
-        from geoparser.modules.resolvers.sentencetransformer import (
-            SentenceTransformerResolver,
-        )
+    def test_short_text_is_used_completely(self, make_resolver):
+        """A text the model can process at once is its own context."""
+        text = "One. Paris. Two."
 
-        resolver = SentenceTransformerResolver()
+        assert make_resolver()._extract_context(text, 5, 10) == text
 
-        # Act
-        results = resolver.predict(texts=[], references=[])
+    def test_long_text_is_cut_to_the_sentences_around(self, make_resolver, monkeypatch):
+        """Sentences are added on both sides as long as the model allows."""
+        monkeypatch.setattr(StandInTransformer, "max_seq_length", 8)
+        text = "It rains. They leave. Paris waits. Trains stop. Night falls."
+        paris = text.index("Paris")
 
-        # Assert
-        assert results == []
+        context = make_resolver()._extract_context(text, paris, paris + 5)
 
-    @patch("geoparser.modules.resolvers.sentencetransformer.spacy.load")
-    @patch(
-        "geoparser.modules.resolvers.sentencetransformer.AutoTokenizer.from_pretrained"
-    )
-    @patch("geoparser.modules.resolvers.sentencetransformer.SentenceTransformer")
-    @patch("geoparser.modules.resolvers.sentencetransformer.Gazetteer")
-    def test_caches_context_embeddings(
-        self, mock_gazetteer, mock_transformer, mock_tokenizer, mock_spacy_load
-    ):
-        """Test that context embeddings are cached to avoid recomputation."""
-        # Arrange
-        from geoparser.modules.resolvers.sentencetransformer import (
-            SentenceTransformerResolver,
-        )
-
-        mock_transformer_instance = mock_transformer.return_value
-        mock_transformer_instance.get_max_seq_length.return_value = 512
-        mock_transformer_instance.encode.return_value = torch.tensor([[0.1, 0.2, 0.3]])
-
-        mock_tokenizer_instance = mock_tokenizer.return_value
-        mock_tokenizer_instance.tokenize.return_value = ["test"]
-
-        # Mock gazetteer search
-        mock_gazetteer_instance = mock_gazetteer.return_value
-        mock_candidate = Mock()
-        mock_candidate.id = 1
-        mock_candidate.identifier = "123"
-        mock_candidate.data = {
-            "name": "Paris",
-            "feature_name": "city",
-            "country_name": "France",
-        }
-        mock_gazetteer_instance.search.return_value = [mock_candidate]
-
-        resolver = SentenceTransformerResolver()
-
-        # Act - Call predict twice with same text
-        resolver.predict(texts=["Test"], references=[[(0, 4)]])
-        call_count_first = mock_transformer_instance.encode.call_count
-
-        resolver.predict(texts=["Test"], references=[[(0, 4)]])
-        call_count_second = mock_transformer_instance.encode.call_count
-
-        # Assert - encode should not be called again for the same context
-        # (though it may be called for candidates)
-        assert "Test" in resolver.context_embeddings
-
-    @patch("geoparser.modules.resolvers.sentencetransformer.spacy.load")
-    @patch(
-        "geoparser.modules.resolvers.sentencetransformer.AutoTokenizer.from_pretrained"
-    )
-    @patch("geoparser.modules.resolvers.sentencetransformer.SentenceTransformer")
-    @patch("geoparser.modules.resolvers.sentencetransformer.Gazetteer")
-    def test_caches_candidate_embeddings(
-        self, mock_gazetteer, mock_transformer, mock_tokenizer, mock_spacy_load
-    ):
-        """Test that candidate embeddings are cached to avoid recomputation."""
-        # Arrange
-        from geoparser.modules.resolvers.sentencetransformer import (
-            SentenceTransformerResolver,
-        )
-
-        mock_transformer_instance = mock_transformer.return_value
-        mock_transformer_instance.get_max_seq_length.return_value = 512
-        mock_transformer_instance.encode.return_value = torch.tensor([[0.1, 0.2, 0.3]])
-
-        mock_tokenizer_instance = mock_tokenizer.return_value
-        mock_tokenizer_instance.tokenize.return_value = ["test"]
-
-        # Mock gazetteer search
-        mock_gazetteer_instance = mock_gazetteer.return_value
-        mock_candidate = Mock()
-        mock_candidate.id = 1
-        mock_candidate.identifier = "123"
-        mock_candidate.data = {
-            "name": "Paris",
-            "feature_name": "city",
-            "country_name": "France",
-        }
-        mock_gazetteer_instance.search.return_value = [mock_candidate]
-
-        resolver = SentenceTransformerResolver()
-
-        # Act - Call predict twice
-        resolver.predict(texts=["Test"], references=[[(0, 4)]])
-        resolver.predict(texts=["Test"], references=[[(0, 4)]])
-
-        # Assert - Candidates are cached by their identifier
-        assert "123" in resolver.candidate_embeddings
-
-    @patch("geoparser.modules.resolvers.sentencetransformer.spacy.load")
-    @patch(
-        "geoparser.modules.resolvers.sentencetransformer.AutoTokenizer.from_pretrained"
-    )
-    @patch("geoparser.modules.resolvers.sentencetransformer.SentenceTransformer")
-    @patch("geoparser.modules.resolvers.sentencetransformer.Gazetteer")
-    def test_caches_doc_tokens(
-        self, mock_gazetteer, mock_transformer, mock_tokenizer, mock_spacy_load
-    ):
-        """Test that document token counts are cached to avoid recomputation."""
-        # Arrange
-        from geoparser.modules.resolvers.sentencetransformer import (
-            SentenceTransformerResolver,
-        )
-
-        mock_transformer_instance = mock_transformer.return_value
-        mock_transformer_instance.get_max_seq_length.return_value = 512
-        mock_transformer_instance.encode.return_value = torch.tensor([[0.1, 0.2, 0.3]])
-
-        mock_tokenizer_instance = mock_tokenizer.return_value
-        mock_tokenizer_instance.tokenize.return_value = ["test", "token"]
-
-        # Mock gazetteer search
-        mock_gazetteer_instance = mock_gazetteer.return_value
-        mock_candidate = Mock()
-        mock_candidate.id = 1
-        mock_candidate.identifier = "123"
-        mock_candidate.data = {
-            "name": "Paris",
-            "feature_name": "city",
-            "country_name": "France",
-        }
-        mock_gazetteer_instance.search.return_value = [mock_candidate]
-
-        resolver = SentenceTransformerResolver()
-
-        # Act - Call predict with document containing multiple references
-        text = "Test text"
-        resolver.predict(texts=[text], references=[[(0, 4), (5, 9)]])
-
-        # Assert - Token count for text should be cached
-        assert text in resolver.doc_tokens
-        assert resolver.doc_tokens[text] == 2
-
-        # Act - Call tokenize count before second predict
-        tokenize_call_count_first = mock_tokenizer_instance.tokenize.call_count
-
-        # Call predict again with same text
-        resolver.predict(texts=[text], references=[[(0, 4)]])
-        tokenize_call_count_second = mock_tokenizer_instance.tokenize.call_count
-
-        # Assert - tokenize should not be called again for the document text
-        # (it may be called for sentence tokenization, but not for full doc)
-        assert text in resolver.doc_tokens
-
-    @patch("geoparser.modules.resolvers.sentencetransformer.spacy.load")
-    @patch(
-        "geoparser.modules.resolvers.sentencetransformer.AutoTokenizer.from_pretrained"
-    )
-    @patch("geoparser.modules.resolvers.sentencetransformer.SentenceTransformer")
-    @patch("geoparser.modules.resolvers.sentencetransformer.Gazetteer")
-    def test_caches_doc_objects(
-        self, mock_gazetteer, mock_transformer, mock_tokenizer, mock_spacy_load
-    ):
-        """Test that spaCy doc objects are cached to avoid recomputation."""
-        # Arrange
-        from geoparser.modules.resolvers.sentencetransformer import (
-            SentenceTransformerResolver,
-        )
-
-        mock_transformer_instance = mock_transformer.return_value
-        mock_transformer_instance.get_max_seq_length.return_value = 512
-        mock_transformer_instance.encode.return_value = torch.tensor([[0.1, 0.2, 0.3]])
-
-        mock_tokenizer_instance = mock_tokenizer.return_value
-        # Return many tokens to trigger sentence splitting
-        mock_tokenizer_instance.tokenize.return_value = ["token"] * 600
-
-        # Mock spaCy
-        mock_nlp_instance = Mock()
-        mock_sent = Mock()
-        mock_sent.start_char = 0
-        mock_sent.end_char = 9
-        mock_sent.text = "Test text"
-        mock_doc = Mock()
-        mock_doc.sents = [mock_sent]
-        mock_nlp_instance.return_value = mock_doc
-        mock_spacy_load.return_value = mock_nlp_instance
-
-        # Mock gazetteer search
-        mock_gazetteer_instance = mock_gazetteer.return_value
-        mock_candidate = Mock()
-        mock_candidate.id = 1
-        mock_candidate.identifier = "123"
-        mock_candidate.data = {
-            "name": "Paris",
-            "feature_name": "city",
-            "country_name": "France",
-        }
-        mock_gazetteer_instance.search.return_value = [mock_candidate]
-
-        resolver = SentenceTransformerResolver()
-
-        # Act - Call predict with document containing multiple references
-        text = "Test text"
-        resolver.predict(texts=[text], references=[[(0, 4), (5, 9)]])
-
-        # Assert - spaCy doc for text should be cached
-        assert text in resolver.doc_objects
-
-        # Act - Count spaCy calls before second predict
-        nlp_call_count_first = mock_nlp_instance.call_count
-
-        # Call predict again with same text
-        resolver.predict(texts=[text], references=[[(0, 4)]])
-        nlp_call_count_second = mock_nlp_instance.call_count
-
-        # Assert - spaCy should not be called again for the same text
-        assert nlp_call_count_second == nlp_call_count_first
-        assert text in resolver.doc_objects
+        assert context == "They leave. Paris waits. Trains stop."
 
 
 @pytest.mark.unit
-class TestSentenceTransformerResolverHelperMethods:
-    """Test SentenceTransformerResolver helper methods."""
+class TestGenerateDescription:
+    """Test the descriptions candidates are compared by."""
 
-    @patch("geoparser.modules.resolvers.sentencetransformer.spacy.load")
-    @patch(
-        "geoparser.modules.resolvers.sentencetransformer.AutoTokenizer.from_pretrained"
-    )
-    @patch("geoparser.modules.resolvers.sentencetransformer.SentenceTransformer")
-    @patch("geoparser.modules.resolvers.sentencetransformer.Gazetteer")
-    def test_generate_description_geonames(
-        self, mock_gazetteer, mock_transformer, mock_tokenizer, mock_spacy_load
-    ):
-        """Test that _generate_description creates proper descriptions for geonames."""
-        # Arrange
-        from geoparser.modules.resolvers.sentencetransformer import (
-            SentenceTransformerResolver,
-        )
+    def test_names_type_and_hierarchy(self, make_resolver):
+        """The description goes from the name to the largest area."""
+        candidate = Feature("geonames", "1")
 
-        resolver = SentenceTransformerResolver(gazetteer_name="geonames")
+        description = make_resolver()._generate_description(candidate)
 
-        mock_candidate = Mock()
-        mock_candidate.data = {
-            "name": "Paris",
-            "feature_name": "city",
-            "country_name": "France",
-            "admin1_name": "Île-de-France",
-        }
+        assert description == "Paris (capital) in Ile-de-France, France"
 
-        # Act
-        description = resolver._generate_description(mock_candidate)
+    def test_leaves_out_what_is_missing(self, make_resolver):
+        """Attributes the gazetteer does not record are skipped."""
+        candidate = Feature("geonames", "3")
 
-        # Assert
-        assert "Paris" in description
-        assert "city" in description
-        assert "France" in description
+        description = make_resolver()._generate_description(candidate)
 
-    @patch("geoparser.modules.resolvers.sentencetransformer.spacy.load")
-    @patch(
-        "geoparser.modules.resolvers.sentencetransformer.AutoTokenizer.from_pretrained"
-    )
-    @patch("geoparser.modules.resolvers.sentencetransformer.SentenceTransformer")
-    @patch("geoparser.modules.resolvers.sentencetransformer.Gazetteer")
-    def test_calculate_similarities_returns_list_of_floats(
-        self, mock_gazetteer, mock_transformer, mock_tokenizer, mock_spacy_load
-    ):
-        """Test that _calculate_similarities returns list of similarity scores."""
-        # Arrange
-        from geoparser.modules.resolvers.sentencetransformer import (
-            SentenceTransformerResolver,
-        )
+        assert description == "New York City (city)"
 
-        resolver = SentenceTransformerResolver()
+    def test_uses_a_custom_attribute_map(self, make_resolver):
+        """The attribute map says where to find what."""
+        resolver = make_resolver(attribute_map={"name": "country_name", "type": "name"})
 
-        context_embedding = torch.tensor([1.0, 0.0, 0.0])
-        candidate_embeddings = [
-            torch.tensor([1.0, 0.0, 0.0]),  # Perfect match
-            torch.tensor([0.0, 1.0, 0.0]),  # Orthogonal
-        ]
+        description = resolver._generate_description(Feature("geonames", "1"))
 
-        # Act
-        similarities = resolver._calculate_similarities(
-            context_embedding, candidate_embeddings
-        )
-
-        # Assert
-        assert isinstance(similarities, list)
-        assert len(similarities) == 2
-        assert all(isinstance(s, float) for s in similarities)
-        # First should be higher similarity than second
-        assert similarities[0] > similarities[1]
-
-    @patch("geoparser.modules.resolvers.sentencetransformer.spacy.load")
-    @patch(
-        "geoparser.modules.resolvers.sentencetransformer.AutoTokenizer.from_pretrained"
-    )
-    @patch("geoparser.modules.resolvers.sentencetransformer.SentenceTransformer")
-    @patch("geoparser.modules.resolvers.sentencetransformer.Gazetteer")
-    def test_calculate_similarities_handles_empty_list(
-        self, mock_gazetteer, mock_transformer, mock_tokenizer, mock_spacy_load
-    ):
-        """Test that _calculate_similarities handles empty candidate list."""
-        # Arrange
-        from geoparser.modules.resolvers.sentencetransformer import (
-            SentenceTransformerResolver,
-        )
-
-        resolver = SentenceTransformerResolver()
-
-        context_embedding = torch.tensor([1.0, 0.0, 0.0])
-        candidate_embeddings = []
-
-        # Act
-        similarities = resolver._calculate_similarities(
-            context_embedding, candidate_embeddings
-        )
-
-        # Assert
-        assert similarities == []
-
-    @patch("geoparser.modules.resolvers.sentencetransformer.spacy.load")
-    @patch(
-        "geoparser.modules.resolvers.sentencetransformer.AutoTokenizer.from_pretrained"
-    )
-    @patch("geoparser.modules.resolvers.sentencetransformer.SentenceTransformer")
-    @patch("geoparser.modules.resolvers.sentencetransformer.Gazetteer")
-    def test_extract_context_returns_full_text_when_within_limit(
-        self, mock_gazetteer, mock_transformer, mock_tokenizer, mock_spacy_load
-    ):
-        """Test that _extract_context returns full text when within token limit."""
-        # Arrange
-        from geoparser.modules.resolvers.sentencetransformer import (
-            SentenceTransformerResolver,
-        )
-
-        mock_transformer_instance = mock_transformer.return_value
-        mock_transformer_instance.get_max_seq_length.return_value = 512
-
-        mock_tokenizer_instance = mock_tokenizer.return_value
-        # Short text - only 3 tokens
-        mock_tokenizer_instance.tokenize.return_value = ["Paris", "is", "beautiful"]
-
-        resolver = SentenceTransformerResolver()
-
-        text = "Paris is beautiful"
-
-        # Act
-        context = resolver._extract_context(text, 0, 5)
-
-        # Assert
-        assert context == text
-
-    @patch("geoparser.modules.resolvers.sentencetransformer.spacy.load")
-    @patch(
-        "geoparser.modules.resolvers.sentencetransformer.AutoTokenizer.from_pretrained"
-    )
-    @patch("geoparser.modules.resolvers.sentencetransformer.SentenceTransformer")
-    @patch("geoparser.modules.resolvers.sentencetransformer.Gazetteer")
-    def test_extract_context_expands_bidirectionally(
-        self, mock_gazetteer, mock_transformer, mock_tokenizer, mock_spacy_load
-    ):
-        """Test that _extract_context expands context bidirectionally around reference."""
-        # Arrange
-        from geoparser.modules.resolvers.sentencetransformer import (
-            SentenceTransformerResolver,
-        )
-
-        mock_transformer_instance = mock_transformer.return_value
-        mock_transformer_instance.get_max_seq_length.return_value = 512
-
-        mock_tokenizer_instance = mock_tokenizer.return_value
-
-        # Return different lengths for different calls
-        def tokenize_side_effect(text):
-            # Simulate that full text is too long
-            if len(text) > 20:
-                return ["token"] * 600  # Exceeds limit
-            # But sentences are short
-            return ["token"] * 3
-
-        mock_tokenizer_instance.tokenize.side_effect = tokenize_side_effect
-
-        # Mock spaCy sentence splitter
-        mock_nlp = Mock()
-        mock_sent1 = Mock()
-        mock_sent1.start_char = 0
-        mock_sent1.end_char = (
-            26  # Cover the full text including "Paris" at position 10-15
-        )
-        mock_sent1.text = "I went to Paris yesterday."
-
-        mock_doc = Mock()
-        mock_doc.sents = [mock_sent1]
-        mock_nlp.return_value = mock_doc
-
-        resolver = SentenceTransformerResolver()
-        resolver.nlp = mock_nlp
-
-        text = "I went to Paris yesterday."
-
-        # Act
-        context = resolver._extract_context(text, 10, 15)  # "Paris"
-
-        # Assert
-        # Should at least include the sentence containing the reference
-        assert isinstance(context, str)
-        # Should contain the reference text
-        assert "Paris" in context or context == text
-
-    @patch("geoparser.modules.resolvers.sentencetransformer.spacy.load")
-    @patch(
-        "geoparser.modules.resolvers.sentencetransformer.AutoTokenizer.from_pretrained"
-    )
-    @patch("geoparser.modules.resolvers.sentencetransformer.SentenceTransformer")
-    @patch("geoparser.modules.resolvers.sentencetransformer.Gazetteer")
-    def test_generate_description_handles_missing_attributes(
-        self, mock_gazetteer, mock_transformer, mock_tokenizer, mock_spacy_load
-    ):
-        """Test that _generate_description handles missing attributes gracefully."""
-        # Arrange
-        from geoparser.modules.resolvers.sentencetransformer import (
-            SentenceTransformerResolver,
-        )
-
-        resolver = SentenceTransformerResolver(gazetteer_name="geonames")
-
-        mock_candidate = Mock()
-        mock_candidate.data = {
-            "name": "Paris",
-            # Missing feature_name and admin levels
-        }
-
-        # Act
-        description = resolver._generate_description(mock_candidate)
-
-        # Assert
-        assert "Paris" in description
-        # Should not crash, just include what's available
-
-    @patch("geoparser.modules.resolvers.sentencetransformer.spacy.load")
-    @patch(
-        "geoparser.modules.resolvers.sentencetransformer.AutoTokenizer.from_pretrained"
-    )
-    @patch("geoparser.modules.resolvers.sentencetransformer.SentenceTransformer")
-    @patch("geoparser.modules.resolvers.sentencetransformer.Gazetteer")
-    def test_generate_description_includes_all_admin_levels(
-        self, mock_gazetteer, mock_transformer, mock_tokenizer, mock_spacy_load
-    ):
-        """Test that _generate_description includes all available admin levels."""
-        # Arrange
-        from geoparser.modules.resolvers.sentencetransformer import (
-            SentenceTransformerResolver,
-        )
-
-        resolver = SentenceTransformerResolver(gazetteer_name="geonames")
-
-        mock_candidate = Mock()
-        mock_candidate.data = {
-            "name": "Paris",
-            "feature_name": "city",
-            "country_name": "France",
-            "admin1_name": "Île-de-France",
-            "admin2_name": "Paris",
-        }
-
-        # Act
-        description = resolver._generate_description(mock_candidate)
-
-        # Assert
-        assert "Paris" in description
-        assert "city" in description
-        assert "France" in description
-        assert "Île-de-France" in description
-        # Should be in hierarchical order: level3, level2, level1
-        assert "in" in description
-
-    @patch("geoparser.modules.resolvers.sentencetransformer.spacy.load")
-    @patch(
-        "geoparser.modules.resolvers.sentencetransformer.AutoTokenizer.from_pretrained"
-    )
-    @patch("geoparser.modules.resolvers.sentencetransformer.SentenceTransformer")
-    @patch("geoparser.modules.resolvers.sentencetransformer.Gazetteer")
-    def test_generate_description_uses_custom_attribute_map(
-        self, mock_gazetteer, mock_transformer, mock_tokenizer, mock_spacy_load
-    ):
-        """Test that _generate_description uses custom attribute_map."""
-        # Arrange
-        from geoparser.modules.resolvers.sentencetransformer import (
-            SentenceTransformerResolver,
-        )
-
-        custom_map = {
-            "name": "custom_name",
-            "type": "custom_type",
-            "level1": "custom_level1",
-            "level2": "custom_level2",
-            "level3": "custom_level3",
-        }
-
-        resolver = SentenceTransformerResolver(
-            gazetteer_name="custom_gazetteer", attribute_map=custom_map
-        )
-
-        mock_candidate = Mock()
-        mock_candidate.data = {
-            "custom_name": "Paris",
-            "custom_type": "city",
-            "custom_level1": "France",
-        }
-
-        # Act
-        description = resolver._generate_description(mock_candidate)
-
-        # Assert - Should use custom attribute names
-        assert "Paris" in description
-        assert "city" in description
-        assert "France" in description
-
-    @patch("geoparser.modules.resolvers.sentencetransformer.spacy.load")
-    @patch(
-        "geoparser.modules.resolvers.sentencetransformer.AutoTokenizer.from_pretrained"
-    )
-    @patch("geoparser.modules.resolvers.sentencetransformer.SentenceTransformer")
-    @patch("geoparser.modules.resolvers.sentencetransformer.Gazetteer")
-    def test_calculate_similarities_returns_correct_values(
-        self, mock_gazetteer, mock_transformer, mock_tokenizer, mock_spacy_load
-    ):
-        """Test that _calculate_similarities returns correct cosine similarity values."""
-        # Arrange
-        from geoparser.modules.resolvers.sentencetransformer import (
-            SentenceTransformerResolver,
-        )
-
-        resolver = SentenceTransformerResolver()
-
-        # Create embeddings with known similarities
-        context_embedding = torch.tensor([1.0, 0.0, 0.0])
-        candidate_embeddings = [
-            torch.tensor([1.0, 0.0, 0.0]),  # Similarity = 1.0 (identical)
-            torch.tensor([0.5, 0.866, 0.0]),  # Similarity ≈ 0.5 (60 degree angle)
-            torch.tensor([-1.0, 0.0, 0.0]),  # Similarity = -1.0 (opposite)
-        ]
-
-        # Act
-        similarities = resolver._calculate_similarities(
-            context_embedding, candidate_embeddings
-        )
-
-        # Assert
-        assert len(similarities) == 3
-        assert abs(similarities[0] - 1.0) < 0.01  # First is perfect match
-        assert abs(similarities[1] - 0.5) < 0.1  # Second is ~0.5
-        assert abs(similarities[2] - (-1.0)) < 0.01  # Third is opposite
+        assert description == "France (Paris)"
 
 
 @pytest.mark.unit
-class TestSentenceTransformerResolverPrepareTrainingData:
-    """Test SentenceTransformerResolver _prepare_training_data method."""
+class TestCalculateSimilarities:
+    """Test the comparison of embeddings."""
 
-    @patch("geoparser.modules.resolvers.sentencetransformer.spacy.load")
-    @patch(
-        "geoparser.modules.resolvers.sentencetransformer.AutoTokenizer.from_pretrained"
-    )
-    @patch("geoparser.modules.resolvers.sentencetransformer.SentenceTransformer")
-    @patch("geoparser.modules.resolvers.sentencetransformer.Gazetteer")
-    def test_creates_training_examples_from_referents(
-        self, mock_gazetteer_class, mock_transformer, mock_tokenizer, mock_spacy_load
-    ):
-        """Test that _prepare_training_data creates training examples from referents."""
-        # Arrange
-        from geoparser.modules.resolvers.sentencetransformer import (
-            SentenceTransformerResolver,
+    def test_is_the_cosine_similarity(self, make_resolver):
+        """Direction counts, length does not."""
+        similarities = make_resolver()._calculate_similarities(
+            torch.tensor([1.0, 0.0]),
+            [torch.tensor([3.0, 0.0]), torch.tensor([0.0, 1.0])],
         )
 
-        resolver = SentenceTransformerResolver(gazetteer_name="geonames")
+        assert similarities == pytest.approx([1.0, 0.0])
 
-        # Mock gazetteer search to return candidates
-        mock_gazetteer_instance = mock_gazetteer_class.return_value
-        mock_candidate1 = Mock()
-        mock_candidate1.identifier = "123"
-        mock_candidate1.data = {"name": "Paris", "feature_name": "city"}
-        mock_candidate2 = Mock()
-        mock_candidate2.identifier = "456"
-        mock_candidate2.data = {"name": "Paris", "feature_name": "region"}
-        mock_gazetteer_instance.search.return_value = [mock_candidate1, mock_candidate2]
+    def test_no_candidates(self, make_resolver):
+        """Without candidates there are no similarities."""
+        assert make_resolver()._calculate_similarities(torch.tensor([1.0]), []) == []
 
-        # Mock _extract_context
-        with patch.object(
-            resolver, "_extract_context", return_value="Paris is beautiful"
-        ):
-            texts = ["Paris is beautiful."]
-            references = [[(0, 5)]]  # "Paris"
-            referents = [[("geonames", "123")]]  # Matches candidate1
 
-            # Act
-            training_data = resolver._prepare_training_data(
-                texts, references, referents
+@pytest.mark.unit
+class TestPrepareTrainingData:
+    """Test the examples a resolver is trained on."""
+
+    TEXT = "Paris is a city in Texas"
+
+    def test_candidates_become_positive_and_negative_examples(self, make_resolver):
+        """The annotated feature is the positive example, others are negative."""
+        data = make_resolver()._prepare_training_data(
+            [self.TEXT], [find(self.TEXT, "Paris")], [[Feature("geonames", "2")]]
+        )
+
+        assert data["sentence1"] == [self.TEXT, self.TEXT]
+        assert dict(zip(data["sentence2"], data["label"])) == {
+            "Paris (capital) in Ile-de-France, France": 0,
+            "Paris (city) in Texas": 1,
+        }
+
+    def test_skips_toponyms_without_an_entry(self, make_resolver):
+        """There is no correct candidate for a place the gazetteer lacks."""
+        data = make_resolver()._prepare_training_data(
+            [self.TEXT], [find(self.TEXT, "Paris")], [[Feature("geonames", None)]]
+        )
+
+        assert data == {"sentence1": [], "sentence2": [], "label": []}
+
+    @pytest.mark.parametrize("identifier", ["2", None])
+    def test_rejects_features_from_another_gazetteer(self, make_resolver, identifier):
+        """Identifiers of another gazetteer would silently match nothing."""
+        with pytest.raises(ValueError, match="does not belong to the gazetteer"):
+            make_resolver()._prepare_training_data(
+                [self.TEXT], [find(self.TEXT, "Paris")], [[Feature("x", identifier)]]
             )
-
-            # Assert
-            assert "sentence1" in training_data
-            assert "sentence2" in training_data
-            assert "label" in training_data
-            assert len(training_data["sentence1"]) > 0
-            assert len(training_data["sentence2"]) > 0
-            assert len(training_data["label"]) > 0
-
-    @patch("geoparser.modules.resolvers.sentencetransformer.spacy.load")
-    @patch(
-        "geoparser.modules.resolvers.sentencetransformer.AutoTokenizer.from_pretrained"
-    )
-    @patch("geoparser.modules.resolvers.sentencetransformer.SentenceTransformer")
-    @patch("geoparser.modules.resolvers.sentencetransformer.Gazetteer")
-    def test_creates_positive_and_negative_examples(
-        self, mock_gazetteer_class, mock_transformer, mock_tokenizer, mock_spacy_load
-    ):
-        """Test that _prepare_training_data creates both positive and negative examples."""
-        # Arrange
-        from geoparser.modules.resolvers.sentencetransformer import (
-            SentenceTransformerResolver,
-        )
-
-        resolver = SentenceTransformerResolver(gazetteer_name="geonames")
-
-        # Mock gazetteer search to return multiple candidates
-        mock_gazetteer_instance = mock_gazetteer_class.return_value
-        mock_candidate1 = Mock()
-        mock_candidate1.identifier = "123"
-        mock_candidate1.data = {"name": "Paris", "feature_name": "city"}
-        mock_candidate2 = Mock()
-        mock_candidate2.identifier = "456"
-        mock_candidate2.data = {"name": "Paris", "feature_name": "region"}
-        mock_gazetteer_instance.search.return_value = [mock_candidate1, mock_candidate2]
-
-        with patch.object(
-            resolver, "_extract_context", return_value="Paris is beautiful"
-        ):
-            texts = ["Paris is beautiful."]
-            references = [[(0, 5)]]
-            referents = [[("geonames", "123")]]  # Only matches candidate1
-
-            # Act
-            training_data = resolver._prepare_training_data(
-                texts, references, referents
-            )
-
-            # Assert
-            # Should have 2 examples: 1 positive (label=1) and 1 negative (label=0)
-            assert len(training_data["label"]) == 2
-            assert 1 in training_data["label"]  # Positive example
-            assert 0 in training_data["label"]  # Negative example
-
-    @patch("geoparser.modules.resolvers.sentencetransformer.spacy.load")
-    @patch(
-        "geoparser.modules.resolvers.sentencetransformer.AutoTokenizer.from_pretrained"
-    )
-    @patch("geoparser.modules.resolvers.sentencetransformer.SentenceTransformer")
-    @patch("geoparser.modules.resolvers.sentencetransformer.Gazetteer")
-    def test_handles_multiple_references_in_document(
-        self, mock_gazetteer_class, mock_transformer, mock_tokenizer, mock_spacy_load
-    ):
-        """Test that _prepare_training_data handles multiple references per document."""
-        # Arrange
-        from geoparser.modules.resolvers.sentencetransformer import (
-            SentenceTransformerResolver,
-        )
-
-        resolver = SentenceTransformerResolver(gazetteer_name="geonames")
-
-        # Mock gazetteer search
-        mock_gazetteer_instance = mock_gazetteer_class.return_value
-        mock_candidate = Mock()
-        mock_candidate.identifier = "123"
-        mock_candidate.data = {"name": "City", "feature_name": "city"}
-        mock_gazetteer_instance.search.return_value = [mock_candidate]
-
-        with patch.object(resolver, "_extract_context", return_value="Context"):
-            texts = ["Paris and London"]
-            references = [[(0, 5), (10, 16)]]  # "Paris", "London"
-            referents = [[("geonames", "123"), ("geonames", "123")]]
-
-            # Act
-            training_data = resolver._prepare_training_data(
-                texts, references, referents
-            )
-
-            # Assert
-            # Should have examples for both references
-            assert len(training_data["sentence1"]) >= 2
-
-    @patch("geoparser.modules.resolvers.sentencetransformer.spacy.load")
-    @patch(
-        "geoparser.modules.resolvers.sentencetransformer.AutoTokenizer.from_pretrained"
-    )
-    @patch("geoparser.modules.resolvers.sentencetransformer.SentenceTransformer")
-    @patch("geoparser.modules.resolvers.sentencetransformer.Gazetteer")
-    def test_handles_multiple_documents(
-        self, mock_gazetteer_class, mock_transformer, mock_tokenizer, mock_spacy_load
-    ):
-        """Test that _prepare_training_data handles multiple documents."""
-        # Arrange
-        from geoparser.modules.resolvers.sentencetransformer import (
-            SentenceTransformerResolver,
-        )
-
-        resolver = SentenceTransformerResolver(gazetteer_name="geonames")
-
-        # Mock gazetteer search
-        mock_gazetteer_instance = mock_gazetteer_class.return_value
-        mock_candidate = Mock()
-        mock_candidate.identifier = "123"
-        mock_candidate.data = {"name": "City", "feature_name": "city"}
-        mock_gazetteer_instance.search.return_value = [mock_candidate]
-
-        with patch.object(resolver, "_extract_context", return_value="Context"):
-            texts = ["Paris is beautiful.", "London is historic."]
-            references = [[(0, 5)], [(0, 6)]]  # "Paris", "London"
-            referents = [[("geonames", "123")], [("geonames", "123")]]
-
-            # Act
-            training_data = resolver._prepare_training_data(
-                texts, references, referents
-            )
-
-            # Assert
-            # Should have examples from both documents
-            assert len(training_data["sentence1"]) >= 2
-
-    @patch("geoparser.modules.resolvers.sentencetransformer.spacy.load")
-    @patch(
-        "geoparser.modules.resolvers.sentencetransformer.AutoTokenizer.from_pretrained"
-    )
-    @patch("geoparser.modules.resolvers.sentencetransformer.SentenceTransformer")
-    @patch("geoparser.modules.resolvers.sentencetransformer.Gazetteer")
-    def test_extracts_context_for_each_reference(
-        self, mock_gazetteer_class, mock_transformer, mock_tokenizer, mock_spacy_load
-    ):
-        """Test that _prepare_training_data extracts context for each reference."""
-        # Arrange
-        from geoparser.modules.resolvers.sentencetransformer import (
-            SentenceTransformerResolver,
-        )
-
-        resolver = SentenceTransformerResolver(gazetteer_name="geonames")
-
-        # Mock gazetteer search
-        mock_gazetteer_instance = mock_gazetteer_class.return_value
-        mock_candidate = Mock()
-        mock_candidate.identifier = "123"
-        mock_candidate.data = {"name": "City", "feature_name": "city"}
-        mock_gazetteer_instance.search.return_value = [mock_candidate]
-
-        with patch.object(
-            resolver, "_extract_context", return_value="Extracted context"
-        ) as mock_extract:
-            texts = ["Paris is beautiful."]
-            references = [[(0, 5)]]
-            referents = [[("geonames", "123")]]
-
-            # Act
-            training_data = resolver._prepare_training_data(
-                texts, references, referents
-            )
-
-            # Assert
-            # _extract_context should have been called
-            mock_extract.assert_called()
-            # All sentence1 entries should be the extracted context
-            assert all(s1 == "Extracted context" for s1 in training_data["sentence1"])
-
-    @patch("geoparser.modules.resolvers.sentencetransformer.spacy.load")
-    @patch(
-        "geoparser.modules.resolvers.sentencetransformer.AutoTokenizer.from_pretrained"
-    )
-    @patch("geoparser.modules.resolvers.sentencetransformer.SentenceTransformer")
-    @patch("geoparser.modules.resolvers.sentencetransformer.Gazetteer")
-    def test_generates_descriptions_for_candidates(
-        self, mock_gazetteer_class, mock_transformer, mock_tokenizer, mock_spacy_load
-    ):
-        """Test that _prepare_training_data generates descriptions for candidates."""
-        # Arrange
-        from geoparser.modules.resolvers.sentencetransformer import (
-            SentenceTransformerResolver,
-        )
-
-        resolver = SentenceTransformerResolver(gazetteer_name="geonames")
-
-        # Mock gazetteer search
-        mock_gazetteer_instance = mock_gazetteer_class.return_value
-        mock_candidate = Mock()
-        mock_candidate.identifier = "123"
-        mock_candidate.data = {"name": "Paris", "feature_name": "city"}
-        mock_gazetteer_instance.search.return_value = [mock_candidate]
-
-        with patch.object(resolver, "_extract_context", return_value="Context"):
-            with patch.object(
-                resolver, "_generate_description", return_value="Paris (city)"
-            ) as mock_generate:
-                texts = ["Paris is beautiful."]
-                references = [[(0, 5)]]
-                referents = [[("geonames", "123")]]
-
-                # Act
-                training_data = resolver._prepare_training_data(
-                    texts, references, referents
-                )
-
-                # Assert
-                # _generate_description should have been called
-                mock_generate.assert_called()
-                # All sentence2 entries should be the generated description
-                assert all(s2 == "Paris (city)" for s2 in training_data["sentence2"])
-
-    @patch("geoparser.modules.resolvers.sentencetransformer.spacy.load")
-    @patch(
-        "geoparser.modules.resolvers.sentencetransformer.AutoTokenizer.from_pretrained"
-    )
-    @patch("geoparser.modules.resolvers.sentencetransformer.SentenceTransformer")
-    @patch("geoparser.modules.resolvers.sentencetransformer.Gazetteer")
-    def test_returns_correct_data_structure(
-        self, mock_gazetteer_class, mock_transformer, mock_tokenizer, mock_spacy_load
-    ):
-        """Test that _prepare_training_data returns correct data structure."""
-        # Arrange
-        from geoparser.modules.resolvers.sentencetransformer import (
-            SentenceTransformerResolver,
-        )
-
-        resolver = SentenceTransformerResolver(gazetteer_name="geonames")
-
-        # Mock gazetteer search
-        mock_gazetteer_instance = mock_gazetteer_class.return_value
-        mock_candidate = Mock()
-        mock_candidate.identifier = "123"
-        mock_candidate.data = {"name": "City", "feature_name": "city"}
-        mock_gazetteer_instance.search.return_value = [mock_candidate]
-
-        with patch.object(resolver, "_extract_context", return_value="Context"):
-            texts = ["Paris"]
-            references = [[(0, 5)]]
-            referents = [[("geonames", "123")]]
-
-            # Act
-            training_data = resolver._prepare_training_data(
-                texts, references, referents
-            )
-
-            # Assert
-            # Should be a dict with three keys
-            assert isinstance(training_data, dict)
-            assert set(training_data.keys()) == {"sentence1", "sentence2", "label"}
-            # All lists should have the same length
-            assert len(training_data["sentence1"]) == len(training_data["sentence2"])
-            assert len(training_data["sentence1"]) == len(training_data["label"])
-            # Labels should be 0 or 1
-            assert all(label in [0, 1] for label in training_data["label"])

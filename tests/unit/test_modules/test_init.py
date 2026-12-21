@@ -39,3 +39,10 @@ class TestModulesLazyLoading:
             AttributeError, match="has no attribute 'NonExistentModule'"
         ):
             _ = geoparser.modules.NonExistentModule
+
+    def test_exports_the_base_classes(self):
+        """The base classes for custom modules are available without a detour."""
+        from geoparser.modules import Recognizer, Resolver
+
+        assert Recognizer.__name__ == "Recognizer"
+        assert Resolver.__name__ == "Resolver"

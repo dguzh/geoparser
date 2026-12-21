@@ -15,6 +15,7 @@ from geoparser.annotator.db.models.document import (
     AnnotatorDocumentUpdate,
 )
 from geoparser.annotator.db.models.toponym import AnnotatorToponymCreate
+from geoparser.annotator.db.models.validators import normalize_newlines
 from geoparser.annotator.exceptions import DocumentNotFoundException
 from geoparser.modules.recognizers.spacy import SpacyRecognizer
 
@@ -76,6 +77,17 @@ class DocumentRepository(BaseRepository):
                 )
         return document
 
+    @staticmethod
+    def _recognize(
+        recognizer: SpacyRecognizer, text: str
+    ) -> list[AnnotatorToponymCreate]:
+        return [
+            AnnotatorToponymCreate(
+                text=toponym.text, start=toponym.start, end=toponym.end
+            )
+            for toponym in recognizer.predict([text])[0]
+        ]
+
     @classmethod
     def create_from_text_files(
         cls,
@@ -93,13 +105,11 @@ class DocumentRepository(BaseRepository):
         for file in files:
             toponyms = []
             filename = secure_filename(file.filename)
-            text = file.file.read().decode("utf-8")
+            # The stored text has its newlines normalized, and the positions of the
+            # recognized toponyms have to refer to that text
+            text = normalize_newlines(file.file.read().decode("utf-8"))
             if apply_spacy and recognizer:
-                references = recognizer.predict([text])[0]
-                toponyms = [
-                    AnnotatorToponymCreate(text=text[start:end], start=start, end=end)
-                    for start, end in references
-                ]
+                toponyms = cls._recognize(recognizer, text)
             document = cls.create(
                 db,
                 AnnotatorDocumentCreate(
@@ -183,11 +193,7 @@ class DocumentRepository(BaseRepository):
     def parse(cls, db: DBSession, id: uuid.UUID) -> AnnotatorDocument:
         document = cls.read(db, id)
         recognizer = SpacyRecognizer(model_name=document.spacy_model)
-        references = recognizer.predict([document.text])[0]
-        spacy_toponyms = [
-            AnnotatorToponymCreate(text=document.text[start:end], start=start, end=end)
-            for start, end in references
-        ]
+        spacy_toponyms = cls._recognize(recognizer, document.text)
         old_toponyms = document.toponyms
         new_toponyms = ToponymRepository._remove_duplicates(
             old_toponyms, spacy_toponyms

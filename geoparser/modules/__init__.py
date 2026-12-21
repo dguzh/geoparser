@@ -1,8 +1,10 @@
-# Use a lazy-loading approach to avoid importing all modules
 from importlib import import_module
-from types import ModuleType
 
-# Define a mapping of module classes to their import paths
+from geoparser.modules.recognizers import Recognizer
+from geoparser.modules.resolvers import Resolver
+
+# The built-in modules are imported when they are first accessed, because the
+# machine learning libraries behind them take seconds to load
 _MODULE_PATHS = {
     "SpacyRecognizer": "geoparser.modules.recognizers.spacy",
     "SentenceTransformerResolver": "geoparser.modules.resolvers.sentencetransformer",
@@ -10,7 +12,7 @@ _MODULE_PATHS = {
 
 
 def __getattr__(name):
-    """Lazy-load modules only when they are accessed."""
+    """Import a built-in module when it is first accessed."""
     if name in _MODULE_PATHS:
         module = import_module(_MODULE_PATHS[name])
         return getattr(module, name)
