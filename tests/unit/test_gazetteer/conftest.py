@@ -52,6 +52,7 @@ def make_artifact(tmp_path: Path, monkeypatch) -> t.Callable:
         features: t.Optional[t.List[dict]] = None,
         crs: str = "EPSG:4326",
         schema_version: t.Optional[str] = None,
+        created_at: str = "2026-01-01T00:00:00+00:00",
     ) -> Path:
         """
         Write an artifact with the given features.
@@ -89,6 +90,7 @@ def make_artifact(tmp_path: Path, monkeypatch) -> t.Callable:
             "schema_version": schema_version or artifact_module.SCHEMA_VERSION,
             "name": name,
             "crs": crs,
+            "created_at": created_at,
         }
         connection.executemany(
             "INSERT INTO metadata (key, value) VALUES (?, ?)",

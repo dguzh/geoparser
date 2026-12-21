@@ -1,10 +1,10 @@
 """
-Unit tests for geoparser/db/functions/levenshtein.py
+Unit tests for geoparser/gazetteer/functions/levenshtein.py
 """
 
 import pytest
 
-from geoparser.db.functions.levenshtein import levenshtein
+from geoparser.gazetteer.functions.levenshtein import levenshtein
 
 
 @pytest.mark.unit

@@ -141,7 +141,7 @@ class ResolutionService:
                     doc_references.append((ref.start, ref.end))
                     doc_referents.append(
                         (
-                            ref.location.gazetteer_name,
+                            ref.location.gazetteer,
                             ref.location.identifier,
                         )
                     )

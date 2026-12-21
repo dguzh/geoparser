@@ -116,9 +116,9 @@ class SentenceTransformerResolver(Resolver):
 
         # Caches for embeddings to avoid recomputation
         self.context_embeddings: Dict[str, torch.Tensor] = {}  # context -> embedding
-        self.candidate_embeddings: Dict[int, torch.Tensor] = (
+        self.candidate_embeddings: Dict[str, torch.Tensor] = (
             {}
-        )  # feature_id -> embedding
+        )  # identifier -> embedding
 
     def _validate_and_set_attribute_map(
         self, gazetteer_name: str, attribute_map: dict = None
@@ -326,9 +326,9 @@ class SentenceTransformerResolver(Resolver):
                 new_candidates = self.gazetteer.search(
                     reference_text, method, tiers=tiers
                 )
-                existing_ids = {c.id for c in doc_candidates[ref_idx]}
+                existing_ids = {c.identifier for c in doc_candidates[ref_idx]}
                 for candidate in new_candidates:
-                    if candidate.id not in existing_ids:
+                    if candidate.identifier not in existing_ids:
                         doc_candidates[ref_idx].append(candidate)
 
     def _embed_candidates(
@@ -354,8 +354,8 @@ class SentenceTransformerResolver(Resolver):
 
                 # Add candidates that don't have embeddings yet
                 for candidate in candidate_list:
-                    if candidate.id not in self.candidate_embeddings:
-                        candidates_to_embed[candidate.id] = candidate
+                    if candidate.identifier not in self.candidate_embeddings:
+                        candidates_to_embed[candidate.identifier] = candidate
 
         if not candidates_to_embed:
             return
@@ -379,7 +379,7 @@ class SentenceTransformerResolver(Resolver):
 
             # Store embeddings in cache
             for candidate, embedding in zip(candidates_list, embeddings):
-                self.candidate_embeddings[candidate.id] = embedding
+                self.candidate_embeddings[candidate.identifier] = embedding
 
     def _evaluate_candidates(
         self,
@@ -416,7 +416,7 @@ class SentenceTransformerResolver(Resolver):
 
                 # Get candidate embeddings
                 candidate_embeddings = [
-                    self.candidate_embeddings[candidate.id]
+                    self.candidate_embeddings[candidate.identifier]
                     for candidate in candidate_list
                 ]
 

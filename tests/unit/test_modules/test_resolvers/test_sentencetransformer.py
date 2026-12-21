@@ -617,8 +617,8 @@ class TestSentenceTransformerResolverPredict:
         resolver.predict(texts=["Test"], references=[[(0, 4)]])
         resolver.predict(texts=["Test"], references=[[(0, 4)]])
 
-        # Assert - Candidate with id=1 should be in cache
-        assert 1 in resolver.candidate_embeddings
+        # Assert - Candidates are cached by their identifier
+        assert "123" in resolver.candidate_embeddings
 
     @patch("geoparser.modules.resolvers.sentencetransformer.spacy.load")
     @patch(

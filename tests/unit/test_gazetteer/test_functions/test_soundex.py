@@ -1,10 +1,10 @@
 """
-Unit tests for geoparser/db/functions/soundex.py
+Unit tests for geoparser/gazetteer/functions/soundex.py
 """
 
 import pytest
 
-from geoparser.db.functions.soundex import soundex
+from geoparser.gazetteer.functions.soundex import soundex
 
 
 @pytest.mark.unit
