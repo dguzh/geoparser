@@ -1,8 +1,8 @@
 import typing as t
 from abc import abstractmethod
 
-from geoparser.document import Toponym
 from geoparser.modules.module import Module
+from geoparser.toponym import Toponym
 
 
 class Recognizer(Module):

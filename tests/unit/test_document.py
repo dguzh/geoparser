@@ -1,47 +1,21 @@
 """
 Unit tests for geoparser/document.py
 
-Tests the Toponym and Document classes and the checks that keep them consistent.
+Tests the Document class and the checks that keep it consistent.
 """
 
-import dataclasses
 import json
 import pickle
 
 import pytest
 
-from geoparser.document import Document, Toponym
+from geoparser.document import Document
 from geoparser.gazetteer.feature import Feature
+from geoparser.toponym import Toponym
 
 TEXT = "Paris is the capital of France."
 PARIS = Toponym("Paris", 0, 5)
 FRANCE = Toponym("France", 24, 30)
-
-
-@pytest.mark.unit
-class TestToponym:
-    """Test the Toponym class."""
-
-    def test_metadata_is_empty_by_default(self):
-        """Without metadata, the mapping is empty and not shared."""
-        assert PARIS.metadata == {}
-        assert PARIS.metadata is not FRANCE.metadata
-
-    def test_metadata_is_not_compared(self):
-        """Metadata makes no difference to equality and hashing."""
-        with_label = Toponym("Paris", 0, 5, metadata={"label": "GPE"})
-
-        assert with_label == PARIS
-        assert hash(with_label) == hash(PARIS)
-
-    def test_position_is_compared(self):
-        """The same name at another position is another toponym."""
-        assert Toponym("Paris", 40, 45) != PARIS
-
-    def test_is_immutable(self):
-        """Attributes cannot be reassigned."""
-        with pytest.raises(dataclasses.FrozenInstanceError):
-            PARIS.start = 3
 
 
 @pytest.mark.unit

@@ -13,12 +13,12 @@ import pytest
 import spacy
 import torch
 
-from geoparser.document import Toponym
 from geoparser.gazetteer import Feature, Gazetteer
 from geoparser.modules.resolvers import sentencetransformer as module
 from geoparser.modules.resolvers.sentencetransformer import (
     SentenceTransformerResolver,
 )
+from geoparser.toponym import Toponym
 
 FEATURES = [
     {

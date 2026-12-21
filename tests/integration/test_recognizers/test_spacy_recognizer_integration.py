@@ -7,8 +7,8 @@ Tests SpacyRecognizer with real spaCy models, verifying actual NER capabilities.
 import pytest
 import spacy
 
-from geoparser.document import Toponym
 from geoparser.modules.recognizers.spacy import SpacyRecognizer
+from geoparser.toponym import Toponym
 
 
 @pytest.mark.integration

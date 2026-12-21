@@ -11,7 +11,7 @@ import pytest
 from sqlmodel import Session, create_engine
 from sqlmodel.pool import StaticPool
 
-from geoparser.document import Toponym
+from geoparser.toponym import Toponym
 
 
 @pytest.fixture

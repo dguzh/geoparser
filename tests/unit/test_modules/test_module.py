@@ -4,9 +4,9 @@ Unit tests for geoparser/modules/module.py and the base classes built on it.
 
 import pytest
 
-from geoparser.document import Toponym
 from geoparser.gazetteer import Feature, Gazetteer
 from geoparser.modules import Recognizer, Resolver
+from geoparser.toponym import Toponym
 
 
 class NoRecognizer(Recognizer):

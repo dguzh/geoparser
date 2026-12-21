@@ -6,11 +6,11 @@ Tests SentenceTransformerResolver with real transformer model and Andorra gazett
 
 import pytest
 
-from geoparser.document import Toponym
 from geoparser.gazetteer import Feature, Gazetteer
 from geoparser.modules.resolvers.sentencetransformer import (
     SentenceTransformerResolver,
 )
+from geoparser.toponym import Toponym
 
 # Andorra gazetteer uses GeoNames format
 ANDORRA_ATTRIBUTE_MAP = {

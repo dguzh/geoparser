@@ -11,10 +11,10 @@ from sentence_transformers.sentence_transformer.training_args import (
 )
 from transformers import AutoTokenizer, logging
 
-from geoparser.document import Toponym
 from geoparser.gazetteer import Feature, Gazetteer
 from geoparser.modules.newlines import NormalizedText
 from geoparser.modules.resolvers import Resolver
+from geoparser.toponym import Toponym
 
 # Suppress transformers tokenizer token length warnings
 logging.set_verbosity_error()

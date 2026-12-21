@@ -5,9 +5,9 @@ from typing import List, Sequence, Tuple, Union
 import spacy
 from spacy.training import Example
 
-from geoparser.document import Toponym
 from geoparser.modules.newlines import NormalizedText
 from geoparser.modules.recognizers import Recognizer
+from geoparser.toponym import Toponym
 
 
 class SpacyRecognizer(Recognizer):

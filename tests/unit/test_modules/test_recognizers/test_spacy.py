@@ -8,8 +8,8 @@ from unittest.mock import Mock, patch
 
 import pytest
 
-from geoparser.document import Toponym
 from geoparser.modules.recognizers.spacy import SpacyRecognizer
+from geoparser.toponym import Toponym
 
 
 @pytest.mark.unit

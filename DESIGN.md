@@ -320,7 +320,8 @@ SQLModel and SQLAlchemy remain dependencies only because the annotator has its o
 
 ```
 geoparser/
-    document.py        Document, Toponym
+    toponym.py         Toponym
+    document.py        Document
     geoparser.py       Geoparser
     evaluation.py      evaluate_recognition, evaluate_resolution
     modules/           Module, Recognizer, Resolver, built-in modules
