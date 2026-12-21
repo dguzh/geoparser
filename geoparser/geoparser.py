@@ -1,10 +1,11 @@
-import typing as t
 from importlib import metadata
 from itertools import islice
+from typing import Any, Dict, Iterable, Iterator, List, Sequence, Union, overload
 
 from geoparser.document import Document, check_features, check_toponyms
 from geoparser.modules.recognizers import Recognizer
 from geoparser.modules.resolvers import Resolver
+from geoparser.removed import removed, removed_argument
 
 
 class Geoparser:
@@ -30,19 +31,34 @@ class Geoparser:
         Args:
             recognizer: The module that finds toponyms in texts
             resolver: The module that finds the feature each toponym refers to
+
+        Raises:
+            TypeError: If a module is None
         """
+        if recognizer is None or resolver is None:
+            raise TypeError(
+                removed(
+                    "Skipping a stage with None",
+                    "To run a single stage, call the module: "
+                    "recognizer.predict(texts) or resolver.predict(texts, toponyms).",
+                )
+            )
         self.recognizer = recognizer
         self.resolver = resolver
 
-    @t.overload
+    @overload
     def parse(self, texts: str) -> Document: ...
 
-    @t.overload
-    def parse(self, texts: t.Sequence[str]) -> t.List[Document]: ...
+    @overload
+    def parse(self, texts: Sequence[str]) -> List[Document]: ...
 
+    @removed_argument(
+        "save",
+        "Save the documents with geoparser.io.write_jsonl(documents, path).",
+    )
     def parse(
-        self, texts: t.Union[str, t.Sequence[str]]
-    ) -> t.Union[Document, t.List[Document]]:
+        self, texts: Union[str, Sequence[str]]
+    ) -> Union[Document, List[Document]]:
         """
         Parse one or more texts.
 
@@ -60,9 +76,7 @@ class Geoparser:
             return self._parse([texts])[0]
         return self._parse(list(texts))
 
-    def pipe(
-        self, texts: t.Iterable[str], batch_size: int = 32
-    ) -> t.Iterator[Document]:
+    def pipe(self, texts: Iterable[str], batch_size: int = 32) -> Iterator[Document]:
         """
         Parse texts one batch at a time.
 
@@ -87,12 +101,12 @@ class Geoparser:
             raise ValueError(f"batch_size must be positive, got {batch_size}")
         return self._pipe(iter(texts), batch_size)
 
-    def _pipe(self, texts: t.Iterator[str], batch_size: int) -> t.Iterator[Document]:
+    def _pipe(self, texts: Iterator[str], batch_size: int) -> Iterator[Document]:
         """Yield the documents of one batch after the other."""
         while batch := list(islice(texts, batch_size)):
             yield from self._parse(batch)
 
-    def _parse(self, texts: t.List[str]) -> t.List[Document]:
+    def _parse(self, texts: List[str]) -> List[Document]:
         """
         Run both modules on texts and assemble the documents.
 
@@ -126,7 +140,7 @@ class Geoparser:
         ]
 
     @staticmethod
-    def _check_length(module, results: t.Sequence, texts: t.Sequence[str]) -> None:
+    def _check_length(module, results: Sequence, texts: Sequence[str]) -> None:
         """Check that a module returned one result per text."""
         if len(results) != len(texts):
             raise ValueError(
@@ -134,7 +148,7 @@ class Geoparser:
                 f"but was given {len(texts)}"
             )
 
-    def describe(self) -> t.Dict[str, t.Any]:
+    def describe(self) -> Dict[str, Any]:
         """
         Describe what produces the results of this geoparser.
 
@@ -149,6 +163,6 @@ class Geoparser:
         }
 
     @staticmethod
-    def _describe_module(module) -> t.Dict[str, t.Any]:
+    def _describe_module(module) -> Dict[str, Any]:
         """Describe a module by its class name and configuration."""
         return {"name": type(module).__name__, "config": module.config}

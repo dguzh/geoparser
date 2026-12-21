@@ -1,0 +1,72 @@
+"""
+Unit tests for geoparser/removed.py
+
+Tests that uses documented for earlier versions say what replaces them.
+"""
+
+import inspect
+from unittest.mock import Mock
+
+import pytest
+
+import geoparser
+from geoparser import Geoparser, Toponym
+from geoparser.modules import SentenceTransformerResolver
+
+PAGE = "https://docs.geoparser.app/en/latest/migration.html"
+
+
+@pytest.mark.unit
+class TestRemoved:
+    """Test the errors for what was removed in version 0.7."""
+
+    def test_project(self):
+        """Importing Project fails with an explanation."""
+        with pytest.raises(ImportError, match=f"Project was removed .* {PAGE}"):
+            from geoparser import Project  # noqa: F401
+
+    def test_other_missing_names_are_not_affected(self):
+        """Names that never existed give the usual errors."""
+        assert not hasattr(geoparser, "Projects")
+        with pytest.raises(ImportError, match="cannot import name 'Projects'"):
+            from geoparser import Projects  # noqa: F401
+
+    def test_location(self):
+        """Toponyms do not know their feature."""
+        toponym = Toponym("Paris", 0, 5)
+
+        with pytest.raises(AttributeError, match=f"for toponym, feature .* {PAGE}"):
+            toponym.location
+        assert not hasattr(toponym, "location")
+
+    def test_save(self):
+        """Saving is a step of its own."""
+        geoparser = Geoparser(Mock(), Mock())
+
+        with pytest.raises(
+            TypeError, match=f"'save' was removed .*write_jsonl.*{PAGE}"
+        ):
+            geoparser.parse("Paris", save=True)
+
+    @pytest.mark.parametrize("modules", [(None, Mock()), (Mock(), None)])
+    def test_none_as_a_module(self, modules):
+        """A single stage does not need a geoparser."""
+        with pytest.raises(TypeError, match=f"recognizer.predict.* {PAGE}"):
+            Geoparser(*modules)
+
+    def test_gazetteer_name(self):
+        """Resolvers are given the gazetteer, not its name."""
+        with pytest.raises(TypeError, match=f"'gazetteer_name' .*Gazetteer.* {PAGE}"):
+            SentenceTransformerResolver(gazetteer_name="geonames")
+
+    def test_name_instead_of_a_gazetteer(self):
+        """A name is not a gazetteer."""
+        with pytest.raises(TypeError, match=r"Pass Gazetteer\('swissnames3d'\)"):
+            SentenceTransformerResolver(gazetteer="swissnames3d")
+
+    def test_signatures_do_not_show_removed_arguments(self):
+        """The documentation of a function only lists what it accepts."""
+        parameters = inspect.signature(SentenceTransformerResolver).parameters
+
+        assert "gazetteer" in parameters
+        assert "gazetteer_name" not in parameters

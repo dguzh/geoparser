@@ -7,6 +7,8 @@ from __future__ import annotations
 import typing as t
 from dataclasses import dataclass, field
 
+from geoparser.removed import removed
+
 
 @dataclass(frozen=True, slots=True)
 class Toponym:
@@ -26,3 +28,14 @@ class Toponym:
     start: int
     end: int
     metadata: t.Mapping[str, t.Any] = field(default_factory=dict, compare=False)
+
+    @property
+    def location(self) -> t.NoReturn:
+        """Say how to get to the feature of a toponym."""
+        raise AttributeError(
+            removed(
+                "Toponym.location",
+                "Iterate over the document to get each toponym with its feature: "
+                "for toponym, feature in document.",
+            )
+        )

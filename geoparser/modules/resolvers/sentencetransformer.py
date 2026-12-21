@@ -14,6 +14,7 @@ from transformers import AutoTokenizer, logging
 from geoparser.gazetteer import Feature, Gazetteer
 from geoparser.modules.newlines import NormalizedText
 from geoparser.modules.resolvers import Resolver
+from geoparser.removed import removed_argument
 from geoparser.toponym import Toponym
 
 # Suppress transformers tokenizer token length warnings
@@ -55,6 +56,10 @@ class SentenceTransformerResolver(Resolver):
         },
     }
 
+    @removed_argument(
+        "gazetteer_name",
+        "Pass the gazetteer itself: gazetteer=Gazetteer('geonames').",
+    )
     def __init__(
         self,
         model_name: str = "dguzh/geo-all-MiniLM-L6-v2",
@@ -76,11 +81,19 @@ class SentenceTransformerResolver(Resolver):
                           If None, will look up the gazetteer's name in GAZETTEER_ATTRIBUTE_MAP.
                           If provided, will be used directly.
                           Should have keys: "name", "type", "level1", "level2", "level3"
+
+        Raises:
+            TypeError: If the gazetteer is given by its name
+            ValueError: If the gazetteer needs an attribute map and none is given
         """
         # Open the gazetteer first, so that a missing one is reported before any
         # time is spent loading models
         if gazetteer is None:
             gazetteer = Gazetteer("geonames")
+        elif isinstance(gazetteer, str):
+            raise TypeError(
+                f"Expected a gazetteer, got a name. Pass Gazetteer({gazetteer!r})."
+            )
 
         # Initialize parent with the parameters
         super().__init__(
