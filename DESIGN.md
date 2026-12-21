@@ -294,10 +294,9 @@ Each function checks that its two arguments align and raises if they do not.
 **Resolution.** The two arguments must have the same shape: the same number of features for each text, since both describe the same toponyms.
 
 - *Accuracy:* a prediction is correct when it equals the gold feature. That includes agreeing that there is no entry.
-- *Accuracy within a distance:* the share of toponyms resolved to a place within `distance_km` of the correct one. 161 km (100 miles) is the usual threshold in the geoparsing literature. It is computed over the toponyms whose gold feature has a geometry. A toponym the resolver leaves unresolved counts as wrong, so leaving out the difficult ones does not improve the score.
-- *Mean and median error distance:* computed over the toponyms where both features have a geometry, since there is no distance otherwise.
+- *Accuracy within a distance:* the same, but a place within `distance_km` of the correct one also counts as correct. 161 km (100 miles) is the usual threshold in the geoparsing literature.
 
-The result includes how many toponyms there are, how many of them are located in the gold standard, and how many could be measured. Distances are taken on the earth's surface between the centers of the geometries, converted to WGS84 where the gazetteer's `crs` differs.
+Both scores cover all toponyms. A toponym the resolver leaves unresolved is wrong unless the gold standard agrees that there is no entry, so leaving out the difficult ones does not improve a score. Distances are taken on the earth's surface between the centers of the geometries, converted to WGS84 where the gazetteer's `crs` differs. A feature without a geometry is not near any other.
 
 Passing two resolvers' outputs measures their agreement instead of their accuracy.
 
@@ -598,6 +597,7 @@ These raise and do nothing else. They can be deleted in a later release.
 - **A single JSON file with the run's description at the top.** Self-contained, but it cannot be appended to or read lazily, and appending is what makes a long run resumable. Rejected in favour of JSONL with a sidecar.
 - **Evaluation on documents only.** It forces building documents by hand to evaluate one stage. Rejected; there is a function per stage.
 - **An end-to-end evaluation function.** Scoring resolution on the toponyms a recognizer happened to find gives numbers that depend on the recognizer and cannot be compared between pipelines. A single pipeline F1 avoids that, but it is left out until there is a need for it. See "No end-to-end score".
+- **Mean and median error distance.** Common in the literature, but there is no distance for a toponym that was not resolved, so they cover only a part of the toponyms. Assigning those the largest possible distance would let it dominate the mean and reward guessing. They also say little where gold standard and resolver share a gazetteer: a correct answer is exactly 0 km off, so the median is 0 as soon as more than half of the answers are correct. Rejected; the accuracy can be computed for several distances instead.
 - **Keeping a database-backed `Project`.** Comparing runs is two lists of documents; resuming a run is appending to a file. A store can be built on top later if a need appears that files do not meet.
 - **A compatibility layer with deprecation warnings.** Renamed arguments and `toponym.location` could be bridged, but `Project`, tags and document ids only by keeping the database and the services around it. Some old code would then work and the rest would not. Rejected in favour of a clean break before version 1.
 - **A converter for stored projects.** Most use of the library is believed to be ad hoc, and stored projects stay readable with the version that wrote them. Rejected.

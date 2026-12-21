@@ -9,7 +9,6 @@ compared to its features.
 import typing as t
 from dataclasses import dataclass
 from itertools import chain
-from statistics import fmean, median
 
 from pyproj import Geod
 
@@ -49,34 +48,22 @@ class ResolutionScores:
     """
     How well predicted features match those of a gold standard.
 
-    Scores are None where there is nothing to compute them from.
+    Both scores cover all toponyms, and are None if there are none.
 
     Attributes:
-        accuracy: Share of all toponyms with the correct feature. If the gold
+        accuracy: Share of the toponyms with the correct feature. If the gold
             standard says that the gazetteer has no entry, that is the correct
             answer.
-        accuracy_within_distance: Share of the located toponyms that were
-            resolved to a place within ``distance_km`` of the correct one. A
-            toponym that was not resolved counts as wrong.
-        mean_error_km: Mean distance between predicted and correct place, over
-            the measured toponyms
-        median_error_km: Median of the same distances
+        accuracy_within_distance: The same, but a place within ``distance_km``
+            of the correct one also counts as correct
         distance_km: The distance ``accuracy_within_distance`` refers to
         toponyms: Number of toponyms
-        located: Number of toponyms whose correct feature has a geometry
-        measured: Number of located toponyms whose predicted feature has a
-            geometry, too. If this is much smaller than ``located``, the mean and
-            median error describe only a part of the toponyms.
     """
 
     accuracy: t.Optional[float]
     accuracy_within_distance: t.Optional[float]
-    mean_error_km: t.Optional[float]
-    median_error_km: t.Optional[float]
     distance_km: float
     toponyms: int
-    located: int
-    measured: int
 
 
 def evaluate_recognition(
@@ -144,7 +131,8 @@ def evaluate_resolution(
     toponyms of the gold standard. Passing the features of two resolvers
     measures how much they agree.
 
-    Distances are measured between the centers of the geometries.
+    Distances are measured between the centers of the geometries. A feature
+    without a geometry is not near any other.
 
     Args:
         gold: The correct features, one per toponym of each text
@@ -173,22 +161,14 @@ def evaluate_resolution(
             )
 
     pairs = list(zip(chain.from_iterable(gold), chain.from_iterable(predicted)))
-    located = [(g, p) for g, p in pairs if g.geometry is not None]
-    distances = [_distance_km(g, p) for g, p in located if p.geometry is not None]
+    correct = [g == p for g, p in pairs]
+    close = [g == p or _are_close(g, p, distance_km) for g, p in pairs]
 
     return ResolutionScores(
-        accuracy=sum(g == p for g, p in pairs) / len(pairs) if pairs else None,
-        accuracy_within_distance=(
-            sum(distance <= distance_km for distance in distances) / len(located)
-            if located
-            else None
-        ),
-        mean_error_km=fmean(distances) if distances else None,
-        median_error_km=median(distances) if distances else None,
+        accuracy=sum(correct) / len(pairs) if pairs else None,
+        accuracy_within_distance=sum(close) / len(pairs) if pairs else None,
         distance_km=distance_km,
         toponyms=len(pairs),
-        located=len(located),
-        measured=len(distances),
     )
 
 
@@ -214,9 +194,11 @@ def _share(correct: int, wrong: int, errors: int) -> float:
     return correct / (correct + wrong)
 
 
-def _distance_km(a: Feature, b: Feature) -> float:
-    """Return the distance between two features on the earth's surface."""
+def _are_close(a: Feature, b: Feature, distance_km: float) -> bool:
+    """Tell whether two features are within a distance on the earth's surface."""
+    if a.geometry is None or b.geometry is None:
+        return False
     start = to_wgs84(a.geometry.centroid, a.crs)
     end = to_wgs84(b.geometry.centroid, b.crs)
     _, _, meters = _EARTH.inv(start.x, start.y, end.x, end.y)
-    return meters / 1000
+    return meters <= distance_km * 1000

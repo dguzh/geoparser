@@ -112,15 +112,14 @@ class TestEvaluateResolution:
     """Test evaluate_resolution()."""
 
     def test_perfect_prediction(self):
-        """Every feature is correct, and no distance is off."""
-        features = [[feature("0"), feature(None)], [feature("1")]]
+        """Every feature is correct, including the absent one."""
+        features = [[feature("0"), feature(None)], [feature("unknown")]]
 
         scores = evaluate_resolution(features, features)
 
         assert scores.accuracy == 1
         assert scores.accuracy_within_distance == 1
-        assert scores.mean_error_km == scores.median_error_km == 0
-        assert (scores.toponyms, scores.located, scores.measured) == (3, 2, 2)
+        assert scores.toponyms == 3
 
     def test_nearby_places(self):
         """A place close to the correct one counts for one accuracy only."""
@@ -131,43 +130,46 @@ class TestEvaluateResolution:
 
         assert scores.accuracy == pytest.approx(1 / 3)
         assert scores.accuracy_within_distance == pytest.approx(2 / 3)
-        assert scores.median_error_km == pytest.approx(111.32, abs=0.01)
-        assert scores.mean_error_km == pytest.approx(11 * 111.32 / 3, abs=0.1)
+        assert scores.distance_km == 161
 
-    def test_distance_can_be_chosen(self):
-        """The distance is part of the result."""
-        scores = evaluate_resolution([[feature("0")]], [[feature("1")]], distance_km=50)
+    @pytest.mark.parametrize("distance, accuracy", [(111, 0), (112, 1)])
+    def test_distance_can_be_chosen(self, distance, accuracy):
+        """The two places are 111.32 km apart."""
+        scores = evaluate_resolution(
+            [[feature("0")]], [[feature("1")]], distance_km=distance
+        )
 
-        assert scores.accuracy_within_distance == 0
-        assert scores.distance_km == 50
+        assert scores.accuracy_within_distance == accuracy
+        assert scores.distance_km == distance
 
-    def test_unresolved_toponyms_count_as_wrong(self):
-        """A resolver cannot look better by leaving out the difficult ones."""
-        gold = [[feature("0"), feature("1"), feature("10"), feature("10")]]
-        predicted = [[feature("0"), feature(None), feature(None), feature("unknown")]]
+    @pytest.mark.parametrize(
+        "gold, predicted, accuracy",
+        [(None, None, 1), (None, "0", 0), ("0", None, 0)],
+    )
+    def test_absent_features(self, gold, predicted, accuracy):
+        """Only agreeing that there is no entry is correct, in both scores."""
+        scores = evaluate_resolution([[feature(gold)]], [[feature(predicted)]])
+
+        assert scores.accuracy == accuracy
+        assert scores.accuracy_within_distance == accuracy
+
+    def test_features_without_a_geometry(self):
+        """Without a location, only the same feature is correct."""
+        gold = [[feature("unknown"), feature("unknown"), feature("0")]]
+        predicted = [[feature("unknown"), feature("0"), feature("unknown")]]
 
         scores = evaluate_resolution(gold, predicted)
 
-        assert scores.accuracy == 0.25
-        assert scores.accuracy_within_distance == 0.25
-        assert (scores.located, scores.measured) == (4, 1)
+        assert scores.accuracy_within_distance == pytest.approx(1 / 3)
 
-    def test_agreeing_on_absence_is_correct(self):
-        """Resolving a place the gazetteer does not have is wrong."""
-        gold = [[feature(None), feature(None)]]
+    @pytest.mark.parametrize("distance, accuracy", [(111, 0), (112, 1)])
+    def test_areas_are_measured_from_their_center(self, distance, accuracy):
+        """The area starts at the place, but its center is a degree away."""
+        scores = evaluate_resolution(
+            [[feature("1")]], [[feature("area")]], distance_km=distance
+        )
 
-        scores = evaluate_resolution(gold, [[feature(None), feature("0")]])
-
-        assert scores.accuracy == 0.5
-        assert scores.accuracy_within_distance is None
-        assert scores.mean_error_km is None
-        assert scores.located == 0
-
-    def test_areas_are_measured_from_their_center(self):
-        """The distance to an area is that to its center."""
-        scores = evaluate_resolution([[feature("1")]], [[feature("area")]])
-
-        assert scores.mean_error_km == pytest.approx(111.32, abs=0.01)
+        assert scores.accuracy_within_distance == accuracy
 
     def test_coordinates_are_converted(self, make_artifact):
         """Gazetteers can have different coordinate reference systems."""
@@ -182,17 +184,18 @@ class TestEvaluateResolution:
         )
 
         scores = evaluate_resolution(
-            [[Feature("world", "1")]], [[Feature("swiss", "1")]]
+            [[Feature("world", "1")]], [[Feature("swiss", "1")]], distance_km=0.1
         )
 
-        assert scores.mean_error_km < 0.1
         assert scores.accuracy == 0
+        assert scores.accuracy_within_distance == 1
 
     def test_no_toponyms(self):
         """Without toponyms there is nothing to say about a resolver."""
         scores = evaluate_resolution([[]], [[]])
 
         assert scores.accuracy is None
+        assert scores.accuracy_within_distance is None
         assert scores.toponyms == 0
 
     def test_rejects_features_for_other_toponyms(self):
