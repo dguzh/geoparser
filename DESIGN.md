@@ -333,8 +333,9 @@ geoparser/
     modules/           Module, Recognizer, Resolver, built-in modules
     gazetteer/         Gazetteer, Feature, artifact, build
     io/                jsonl, records, geojson
-    annotator/         unchanged, plus read_annotations
+    annotator/         adapted to the new recognizer, plus read_annotations
     cli/               unchanged
+    removed.py         errors for what was removed, see Migration
 ```
 
 ## What using the library looks like
@@ -567,7 +568,7 @@ Building a `Geoparser`, calling `parse` on one text or several, reading a featur
 | `parse(..., save=True)` | `io.write_jsonl` |
 | `Geoparser(..., resolver=None)`, `recognizer=None` | calling the module directly |
 
-These raise and do nothing else. They can be deleted in a later release.
+These raise and do nothing else. They live in `geoparser/removed.py` and can be deleted in a later release.
 
 **A migration page in the documentation.** It shows the old and the new form side by side for each documented workflow: reading results, saving, projects and tags, annotations, training, and custom modules. It also states that:
 
