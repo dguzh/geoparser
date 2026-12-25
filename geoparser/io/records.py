@@ -15,7 +15,7 @@ def to_records(documents: t.Iterable[Document]) -> t.List[t.Dict[str, t.Any]]:
 
     The result can be passed to ``pandas.DataFrame()``, among others. Columns are
     named after where a value comes from, for example ``toponym.text``,
-    ``feature.identifier``, ``feature.data.name`` or ``feature.metadata.score``.
+    ``feature.identifier``, ``feature.data.name`` or ``feature.metadata.similarity``.
     The column ``document`` is the position of the document in the input.
 
     A row only has the columns there is a value for. Which attributes a feature

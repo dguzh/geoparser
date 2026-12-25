@@ -39,7 +39,7 @@ class TestParsing:
             assert feature.gazetteer == "andorranames"
             assert feature.data["country_name"] == "Andorra"
             assert feature.geometry is not None
-            assert 0.5 <= feature.metadata["score"] <= 1
+            assert 0.5 <= feature.metadata["similarity"] <= 1
 
     def test_batches_give_the_same_documents(self, geoparser):
         """Test that pipe and parse agree."""

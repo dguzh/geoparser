@@ -32,7 +32,7 @@ class TestRoundTrip:
 
         assert restored == documents
         assert restored[0].text == "Paris\r\nand Zürich"
-        assert restored[0].toponyms[0].metadata == {"label": "GPE"}
+        assert restored[0].toponyms[0].metadata == {"entity_type": "GPE"}
         assert restored[2].features[1].metadata == {"reason": "sunk"}
 
     def test_unusual_line_separators_are_kept(self, path):

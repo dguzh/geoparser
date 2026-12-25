@@ -18,10 +18,10 @@ class TestToRecords:
             "toponym.text": "Paris",
             "toponym.start": 0,
             "toponym.end": 5,
-            "toponym.metadata.label": "GPE",
+            "toponym.metadata.entity_type": "GPE",
             "feature.gazetteer": "testgaz",
             "feature.identifier": "1",
-            "feature.metadata.score": 0.7,
+            "feature.metadata.similarity": 0.7,
             "feature.data.name": "Paris",
             "feature.data.population": 2100000,
         }

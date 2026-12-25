@@ -28,7 +28,7 @@ class SentenceTransformerResolver(Resolver):
     The resolver searches the gazetteer for candidate features, generates a description
     for each of them, embeds the descriptions and the text around the toponym with a
     SentenceTransformer model, and picks the candidate with the highest cosine similarity.
-    The similarity is in the feature's metadata as ``score``.
+    It is in the feature's metadata as ``similarity``.
     """
 
     # Gazetteer-specific attribute mappings for location descriptions
@@ -194,7 +194,7 @@ class SentenceTransformerResolver(Resolver):
             toponyms: The toponyms in each text
 
         Returns:
-            One feature per toponym, with the similarity in the metadata as ``score``.
+            One feature per toponym, with the similarity in the metadata as ``similarity``.
             A feature with the identifier None if no candidate was similar enough.
         """
         # Check if there are any texts to process
@@ -254,7 +254,7 @@ class SentenceTransformerResolver(Resolver):
         # Parsed texts are large and only help while a text is being processed
         self.doc_objects.clear()
 
-        # What is still unresolved has no entry in the gazetteer
+        # For what is still unresolved, predict that the gazetteer has no entry
         absent = Feature(self.gazetteer.name, None)
         return [
             [absent if result is None else result for result in text_results]
@@ -487,7 +487,7 @@ class SentenceTransformerResolver(Resolver):
                 # Check if similarity meets threshold
                 if best_similarity >= min_similarity:
                     text_results[index] = best_candidate.with_metadata(
-                        {"score": best_similarity}
+                        {"similarity": best_similarity}
                     )
 
     def _extract_context(self, text: str, start: int, end: int) -> str:

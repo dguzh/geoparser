@@ -198,7 +198,7 @@ class TestSpacyRecognizerPredict:
         assert len(results) == 1
         assert len(results[0]) == 1  # Only GPE entity
         assert results[0][0] == Toponym("New York", 0, 8)
-        assert results[0][0].metadata == {"label": "GPE"}
+        assert results[0][0].metadata == {"entity_type": "GPE"}
 
     @patch("geoparser.modules.recognizers.spacy.spacy.load")
     def test_returns_empty_list_when_no_matching_entities(self, mock_spacy_load):

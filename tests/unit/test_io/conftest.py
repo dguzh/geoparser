@@ -31,8 +31,8 @@ def documents(make_artifact):
             "Paris\r\nand Zürich",
             [
                 (
-                    Toponym("Paris", 0, 5, {"label": "GPE"}),
-                    Feature("testgaz", "1", {"score": 0.7}),
+                    Toponym("Paris", 0, 5, {"entity_type": "GPE"}),
+                    Feature("testgaz", "1", {"similarity": 0.7}),
                 ),
                 (Toponym("Zürich", 11, 17), Feature("testgaz", "2")),
             ],

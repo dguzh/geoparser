@@ -168,12 +168,12 @@ class TestPredict:
         assert features == [[Feature("geonames", "1")], [Feature("geonames", "2")]]
 
     def test_similarity_is_in_the_metadata(self, make_resolver):
-        """The score tells how sure the resolver was."""
+        """The metadata tells how close the context was to the description."""
         text = "Paris is the capital of France"
 
         feature = make_resolver().predict([text], [find(text, "Paris")])[0][0]
 
-        assert 0.1 <= feature.metadata["score"] <= 1
+        assert 0.1 <= feature.metadata["similarity"] <= 1
 
     def test_mirrors_the_shape_of_the_toponyms(self, make_resolver):
         """There is one list per text and one feature per toponym."""
