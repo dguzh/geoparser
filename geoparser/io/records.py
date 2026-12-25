@@ -4,7 +4,7 @@ Export of documents as a table.
 
 import typing as t
 
-from geoparser.document import Document, check_documents
+from geoparser.document import Document
 from geoparser.gazetteer.feature import Feature
 from geoparser.toponym import Toponym
 
@@ -30,11 +30,10 @@ def to_records(documents: t.Iterable[Document]) -> t.List[t.Dict[str, t.Any]]:
     Raises:
         TypeError: If a single document is passed instead of several
     """
-    check_documents(documents)
     return [
         create_record(index, toponym, feature)
         for index, document in enumerate(documents)
-        for toponym, feature in document
+        for toponym, feature in document.annotations
     ]
 
 

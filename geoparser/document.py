@@ -1,8 +1,8 @@
 """
 The result of geoparsing a text.
 
-A document is a text together with the toponyms found in it and the gazetteer
-features they refer to.
+A document is a text together with its annotations: the toponyms found in it,
+each with the gazetteer feature it refers to.
 """
 
 from __future__ import annotations
@@ -10,6 +10,7 @@ from __future__ import annotations
 import typing as t
 from dataclasses import dataclass
 
+from geoparser.annotation import Annotation
 from geoparser.gazetteer.feature import Feature
 from geoparser.toponym import Toponym
 
@@ -17,44 +18,47 @@ from geoparser.toponym import Toponym
 @dataclass(frozen=True, slots=True)
 class Document:
     """
-    A text and what was found in it.
-
-    Iterating over a document yields pairs of a toponym and its feature.
+    A text and its annotations.
 
     Attributes:
         text: The text
-        toponyms: The toponyms in the text, in order and without overlaps
-        features: The feature each toponym refers to, one per toponym
+        annotations: The toponyms in the text, each with the feature it refers
+            to, in order and without overlaps. Plain pairs of a toponym and a
+            feature are accepted when creating a document.
     """
 
     text: str
-    toponyms: t.Tuple[Toponym, ...] = ()
-    features: t.Tuple[Feature, ...] = ()
+    annotations: t.Tuple[Annotation, ...] = ()
 
     def __post_init__(self):
         """
-        Check that text, toponyms and features belong together.
+        Check that the annotations fit the text.
 
         Raises:
-            TypeError: If toponyms or features are of another type
-            ValueError: If they do not fit the text or each other
+            TypeError: If an annotation is not a pair of a toponym and a feature
+            ValueError: If a toponym does not fit the text or overlaps another
         """
-        object.__setattr__(self, "toponyms", tuple(self.toponyms))
-        object.__setattr__(self, "features", tuple(self.features))
+        annotations = tuple(_to_annotation(item) for item in self.annotations)
+        object.__setattr__(self, "annotations", annotations)
         check_toponyms(self.text, self.toponyms)
         check_features(self.toponyms, self.features)
 
-    def __iter__(self) -> t.Iterator[t.Tuple[Toponym, Feature]]:
-        """Iterate over pairs of a toponym and its feature."""
-        return zip(self.toponyms, self.features)
+    @property
+    def toponyms(self) -> t.Tuple[Toponym, ...]:
+        """The toponyms of the annotations, for example to train a recognizer."""
+        return tuple(annotation.toponym for annotation in self.annotations)
+
+    @property
+    def features(self) -> t.Tuple[Feature, ...]:
+        """The features of the annotations, one per toponym."""
+        return tuple(annotation.feature for annotation in self.annotations)
 
     def to_dict(self) -> t.Dict[str, t.Any]:
         """
         Return the document as JSON-serialisable dictionaries and lists.
 
-        Each toponym is stored together with its feature, as one annotation of
-        the text. Features are represented by gazetteer and identifier. What the
-        gazetteer records about them is not included.
+        Features are represented by gazetteer and identifier. What the gazetteer
+        records about them is not included.
         """
         return {
             "text": self.text,
@@ -72,7 +76,7 @@ class Document:
                         "metadata": dict(feature.metadata),
                     },
                 }
-                for toponym, feature in self
+                for toponym, feature in self.annotations
             ],
         }
 
@@ -88,45 +92,44 @@ class Document:
         Returns:
             The document
         """
-        toponyms = [annotation["toponym"] for annotation in data["annotations"]]
-        features = [annotation["feature"] for annotation in data["annotations"]]
         return cls(
             text=data["text"],
-            toponyms=tuple(
-                Toponym(
-                    text=toponym["text"],
-                    start=toponym["start"],
-                    end=toponym["end"],
-                    metadata=toponym.get("metadata") or {},
-                )
-                for toponym in toponyms
-            ),
-            features=tuple(
-                Feature(
-                    gazetteer=feature["gazetteer"],
-                    identifier=feature["identifier"],
-                    metadata=feature.get("metadata"),
-                )
-                for feature in features
+            annotations=tuple(
+                _annotation_from_dict(annotation) for annotation in data["annotations"]
             ),
         )
 
 
-def check_documents(documents: t.Iterable[Document]) -> None:
-    """
-    Check that several documents were passed and not a single one.
+def _annotation_from_dict(data: t.Mapping[str, t.Any]) -> Annotation:
+    """Create an annotation from its representation in ``Document.to_dict``."""
+    toponym, feature = data["toponym"], data["feature"]
+    return Annotation(
+        Toponym(
+            text=toponym["text"],
+            start=toponym["start"],
+            end=toponym["end"],
+            metadata=toponym.get("metadata") or {},
+        ),
+        Feature(
+            gazetteer=feature["gazetteer"],
+            identifier=feature["identifier"],
+            metadata=feature.get("metadata"),
+        ),
+    )
 
-    A document can be iterated over, too, so without this check a function that
-    expects several documents would take its pairs for documents.
 
-    Args:
-        documents: What was passed
-
-    Raises:
-        TypeError: If it is a single document
-    """
-    if isinstance(documents, Document):
-        raise TypeError("Expected several documents, got one. Pass it in a list.")
+def _to_annotation(item: t.Any) -> Annotation:
+    """Convert a pair of a toponym and a feature to an annotation."""
+    if isinstance(item, Annotation):
+        return item
+    try:
+        toponym, feature = item
+    except (TypeError, ValueError):
+        raise TypeError(
+            "An annotation is a pair of a toponym and the feature it refers to, "
+            f"got {item!r}"
+        ) from None
+    return Annotation(toponym, feature)
 
 
 def check_toponyms(text: str, toponyms: t.Sequence[Toponym]) -> None:

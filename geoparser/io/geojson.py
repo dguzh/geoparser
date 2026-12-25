@@ -7,7 +7,7 @@ import typing as t
 from shapely import force_2d
 from shapely.geometry import mapping
 
-from geoparser.document import Document, check_documents
+from geoparser.document import Document
 from geoparser.gazetteer.projection import to_wgs84
 from geoparser.io.records import create_record
 
@@ -31,7 +31,6 @@ def to_geojson(documents: t.Iterable[Document]) -> t.Dict[str, t.Any]:
     Raises:
         TypeError: If a single document is passed instead of several
     """
-    check_documents(documents)
     return {
         "type": "FeatureCollection",
         "features": [
@@ -41,7 +40,7 @@ def to_geojson(documents: t.Iterable[Document]) -> t.Dict[str, t.Any]:
                 "properties": create_record(index, toponym, feature),
             }
             for index, document in enumerate(documents)
-            for toponym, feature in document
+            for toponym, feature in document.annotations
             if feature
         ],
     }

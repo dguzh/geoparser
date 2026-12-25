@@ -29,13 +29,23 @@ def documents(make_artifact):
     return [
         Document(
             "Paris\r\nand Zürich",
-            [Toponym("Paris", 0, 5, {"label": "GPE"}), Toponym("Zürich", 11, 17)],
-            [Feature("testgaz", "1", {"score": 0.7}), Feature("testgaz", "2")],
+            [
+                (
+                    Toponym("Paris", 0, 5, {"label": "GPE"}),
+                    Feature("testgaz", "1", {"score": 0.7}),
+                ),
+                (Toponym("Zürich", 11, 17), Feature("testgaz", "2")),
+            ],
         ),
         Document("Nothing here."),
         Document(
             "Bern and Atlantis",
-            [Toponym("Bern", 0, 4), Toponym("Atlantis", 9, 17)],
-            [Feature("testgaz", "3"), Feature("testgaz", None, {"reason": "sunk"})],
+            [
+                (Toponym("Bern", 0, 4), Feature("testgaz", "3")),
+                (
+                    Toponym("Atlantis", 9, 17),
+                    Feature("testgaz", None, {"reason": "sunk"}),
+                ),
+            ],
         ),
     ]

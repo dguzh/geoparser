@@ -33,7 +33,7 @@ class TestParsing:
         documents = geoparser.parse(TEXTS)
 
         assert [document.text for document in documents] == TEXTS
-        resolved = [feature for document in documents for _, feature in document]
+        resolved = [feature for document in documents for feature in document.features]
         assert any(resolved)
         for feature in filter(None, resolved):
             assert feature.gazetteer == "andorranames"
@@ -51,7 +51,8 @@ class TestParsing:
         features = geoparser.resolver.predict(TEXTS, toponyms)
 
         assert geoparser.parse(TEXTS) == [
-            Document(*parts) for parts in zip(TEXTS, toponyms, features)
+            Document(text, zip(found, resolved))
+            for text, found, resolved in zip(TEXTS, toponyms, features)
         ]
 
     def test_line_endings_make_no_difference(self, geoparser):

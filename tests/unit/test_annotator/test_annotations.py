@@ -52,8 +52,10 @@ class TestReadAnnotations:
         assert read_annotations(write(PARIS, ATLANTIS)) == [
             Document(
                 "Paris is not Atlantis.",
-                [Toponym("Paris", 0, 5), Toponym("Atlantis", 13, 21)],
-                [Feature("geonames", "2988507"), Feature("geonames", None)],
+                [
+                    (Toponym("Paris", 0, 5), Feature("geonames", "2988507")),
+                    (Toponym("Atlantis", 13, 21), Feature("geonames", None)),
+                ],
             )
         ]
 

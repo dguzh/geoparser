@@ -66,7 +66,7 @@ class TestEvaluateRecognition:
 
     def test_accepts_toponyms_of_documents(self):
         """The toponyms of a document are a tuple, those of a recognizer a list."""
-        document = Document("Paris", [PARIS], [Feature("g", None)])
+        document = Document("Paris", [(PARIS, Feature("g", None))])
 
         assert evaluate_recognition([document.toponyms], [[PARIS]]).f1 == 1
 
@@ -80,11 +80,18 @@ class TestEvaluateRecognition:
         with pytest.raises(ValueError, match="index 1 .* 'Paris' .* 'Spain'"):
             evaluate_recognition([[], [PARIS]], [[], [Toponym("Spain", 0, 5)]])
 
+    def test_rejects_annotations(self):
+        """Annotations contain the features as well, which are not compared."""
+        document = Document("Paris", [(PARIS, Feature("g", None))])
+
+        with pytest.raises(TypeError, match="Toponym objects .* got Annotation"):
+            evaluate_recognition([document.annotations], [document.annotations])
+
     def test_rejects_documents(self):
         """Documents have to be taken apart first."""
-        document = Document("Paris", [PARIS], [Feature("g", None)])
+        document = Document("Paris", [(PARIS, Feature("g", None))])
 
-        with pytest.raises(TypeError, match="Toponym objects .* got tuple"):
+        with pytest.raises(TypeError, match="not iterable"):
             evaluate_recognition([document], [document])
 
 

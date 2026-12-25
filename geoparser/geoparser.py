@@ -135,7 +135,7 @@ class Geoparser:
             check_features(text_toponyms, text_features)
 
         return [
-            Document(text, tuple(text_toponyms), tuple(text_features))
+            Document(text, tuple(zip(text_toponyms, text_features)))
             for text, text_toponyms, text_features in zip(texts, toponyms, features)
         ]
 

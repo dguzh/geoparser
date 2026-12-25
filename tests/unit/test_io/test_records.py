@@ -46,5 +46,5 @@ class TestToRecords:
 
     def test_rejects_a_single_document(self, documents):
         """parse() returns a single document for a single text."""
-        with pytest.raises(TypeError, match="Pass it in a list"):
+        with pytest.raises(TypeError, match="not iterable"):
             io.to_records(documents[0])

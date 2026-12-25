@@ -1,3 +1,4 @@
+from geoparser.annotation import Annotation
 from geoparser.document import Document
 from geoparser.gazetteer import Feature, Gazetteer
 from geoparser.geoparser import Geoparser

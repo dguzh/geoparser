@@ -14,7 +14,7 @@ import os
 import typing as t
 from pathlib import Path
 
-from geoparser.document import Document, check_documents
+from geoparser.document import Document
 
 PathLike = t.Union[str, "os.PathLike[str]"]
 
@@ -47,7 +47,8 @@ def write_jsonl(
             those in the file, or if that cannot be told because the file has no
             description
     """
-    check_documents(documents)
+    # Fails for a single document, before the file is touched
+    documents = iter(documents)
     path = Path(path)
     continues = append and path.exists() and path.stat().st_size > 0
     if continues and description is not None:

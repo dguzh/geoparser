@@ -37,27 +37,20 @@ def read_annotations(path: t.Union[str, "os.PathLike[str]"]) -> t.List[Document]
     unannotated = total = 0
     for index, entry in enumerate(data["documents"]):
         text = entry["text"]
-        annotations = sorted(entry["toponyms"], key=lambda toponym: toponym["start"])
-        total += len(annotations)
-        identifiers = [annotation.get("loc_id", "") for annotation in annotations]
-        unannotated += identifiers.count("")
-        try:
-            document = Document(
-                text=text,
-                toponyms=tuple(
-                    Toponym(
-                        annotation.get(
-                            "text", text[annotation["start"] : annotation["end"]]
-                        ),
-                        annotation["start"],
-                        annotation["end"],
-                    )
-                    for annotation in annotations
-                ),
-                features=tuple(
-                    Feature(gazetteer, identifier or None) for identifier in identifiers
-                ),
+        annotations = []
+        for toponym in sorted(entry["toponyms"], key=lambda item: item["start"]):
+            start, end = toponym["start"], toponym["end"]
+            identifier = toponym.get("loc_id", "")
+            total += 1
+            unannotated += identifier == ""
+            annotations.append(
+                (
+                    Toponym(toponym.get("text", text[start:end]), start, end),
+                    Feature(gazetteer, identifier or None),
+                )
             )
+        try:
+            document = Document(text, tuple(annotations))
         except ValueError as error:
             raise ValueError(f"Document {index} in {path}: {error}") from error
         documents.append(document)

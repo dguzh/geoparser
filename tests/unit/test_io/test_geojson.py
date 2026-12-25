@@ -47,7 +47,7 @@ class TestToGeojson:
             crs="EPSG:2056",
             features=[{"identifier": "1", "geometry": Point(2600000, 1200000).wkb}],
         )
-        document = Document("Bern", [Toponym("Bern", 0, 4)], [Feature("testgaz", "1")])
+        document = Document("Bern", [(Toponym("Bern", 0, 4), Feature("testgaz", "1"))])
 
         (feature,) = io.to_geojson([document])["features"]
 
@@ -57,5 +57,5 @@ class TestToGeojson:
 
     def test_rejects_a_single_document(self, documents):
         """parse() returns a single document for a single text."""
-        with pytest.raises(TypeError, match="Pass it in a list"):
+        with pytest.raises(TypeError, match="not iterable"):
             io.to_geojson(documents[0])

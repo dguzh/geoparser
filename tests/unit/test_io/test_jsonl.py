@@ -68,7 +68,7 @@ class TestFormat:
         toponym = Toponym("a", 0, 1, {"score": float("nan")})
 
         with pytest.raises(ValueError, match="JSON"):
-            io.write_jsonl([Document("a", [toponym], [Feature("g", None)])], path)
+            io.write_jsonl([Document("a", [(toponym, Feature("g", None))])], path)
 
 
 @pytest.mark.unit
@@ -113,7 +113,7 @@ class TestWrite:
         """The mistake is reported before the file is touched."""
         io.write_jsonl(documents, path)
 
-        with pytest.raises(TypeError, match="Pass it in a list"):
+        with pytest.raises(TypeError, match="not iterable"):
             io.write_jsonl(documents[0], path)
         assert io.read_jsonl(path) == documents
 

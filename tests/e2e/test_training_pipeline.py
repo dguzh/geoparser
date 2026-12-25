@@ -25,13 +25,16 @@ class TestTraining:
         gold = [
             Document(
                 "Andorra la Vella is the capital.",
-                [Toponym("Andorra la Vella", 0, 16)],
-                [Feature("andorranames", "3041563")],
+                [
+                    (
+                        Toponym("Andorra la Vella", 0, 16),
+                        Feature("andorranames", "3041563"),
+                    )
+                ],
             ),
             Document(
                 "les Escaldes is nearby.",
-                [Toponym("les Escaldes", 0, 12)],
-                [Feature("andorranames", "3040051")],
+                [(Toponym("les Escaldes", 0, 12), Feature("andorranames", "3040051"))],
             ),
         ]
         texts = [document.text for document in gold]
@@ -58,4 +61,4 @@ class TestTraining:
         # Assert
         assert [document.text for document in documents] == texts
         for document in documents:
-            assert len(document.toponyms) == len(document.features)
+            assert all(f.gazetteer == "andorranames" for f in document.features)

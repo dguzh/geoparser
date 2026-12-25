@@ -72,7 +72,7 @@ class TestParse:
         """Each toponym comes with the feature the resolver found for it."""
         document = geoparser.parse("From Berlin to Atlantis.")
 
-        (berlin, berlin_feature), (atlantis, atlantis_feature) = document
+        (berlin, berlin_feature), (atlantis, atlantis_feature) = document.annotations
         assert berlin == Toponym("Berlin", 5, 11)
         assert berlin_feature == Feature("testgaz", "2")
         assert atlantis.text == "Atlantis"

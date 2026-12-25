@@ -35,7 +35,7 @@ class Toponym:
         raise AttributeError(
             removed(
                 "Toponym.location",
-                "Iterate over the document to get each toponym with its feature: "
-                "for toponym, feature in document.",
+                "The annotations of a document have each toponym with its feature: "
+                "for toponym, feature in document.annotations.",
             )
         )
