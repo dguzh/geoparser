@@ -7,7 +7,7 @@ The **Irchel Geoparser** finds place names in text and links them to places in a
 
 .. important::
 
-   Version 0.7 changed how the library is used: results are read differently, and projects and the database behind them are gone. If you used an earlier version, :doc:`migration` shows what to change. To keep using the previous interface, install ``geoparser<0.7`` and see `its documentation <https://docs.geoparser.app/en/0.6.2/>`_.
+   Version 0.7 introduces a new interface. Parsing returns plain documents that hold toponyms and features, and results are saved to files instead of projects. The :doc:`migration guide <migration>` lists all changes and shows how to update existing code.
 
 Give it a sentence, a document, or a corpus, and it returns the place names it found, each one linked where possible to an entry in a **gazetteer** — a database of places. What that entry tells you depends on the gazetteer, but usually includes coordinates and attributes such as the kind of place it is and the administrative units it belongs to. That turns prose into data you can map, count, and join to anything else.
 
@@ -81,7 +81,6 @@ The Irchel Geoparser is released under the `MIT License <https://github.com/dguz
    quickstart
    concepts
    demo
-   migration
 
 .. toctree::
    :maxdepth: 1

@@ -144,7 +144,7 @@ Order is the link. A list of texts returns a list of documents in the same order
    for article, document in zip(articles, documents):
        article["places"] = [feature.identifier for feature in document.features if feature]
 
-Whatever identifies or describes a record stays in your record; the library neither needs it nor asks for it. The same goes for working with a part of your material, which is a matter of selecting documents:
+Whatever identifies or describes a record stays in your record. The same goes for working with a part of your material, which is a matter of selecting documents:
 
 .. code-block:: python
 

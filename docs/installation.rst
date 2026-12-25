@@ -234,7 +234,7 @@ Gazetteers are kept outside your working directory, in your operating system's s
 
 Each gazetteer is one self-contained file under ``gazetteers/``, which can be backed up or moved between machines by copying it. The annotator keeps its sessions under ``annotator/``. Results are not stored here: they go wherever you save them, as described in :doc:`guides/saving`.
 
-If you used a version before 0.7, there is also a file ``geoparser.db`` with the projects you created. It is no longer used.
+Versions before 0.7 also stored projects here, in a file called ``geoparser.db``. It is no longer used.
 
 Upgrading
 ---------
@@ -243,6 +243,6 @@ Upgrading
 
    pip install --upgrade geoparser
 
-Until version 1.0, minor releases may change how the library is used. Version 0.7 did so extensively; if you are coming from an earlier one, read :doc:`migration` first. Installed gazetteers keep working.
+Until version 1.0, minor releases may change the interface. The changes in version 0.7 are described in the :doc:`migration guide <migration>`. Installed gazetteers keep working.
 
 To remove everything, delete the environment folder, and the data directory above if you want the gazetteers and annotation sessions gone as well. Nothing is installed anywhere else.

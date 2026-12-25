@@ -106,6 +106,8 @@ Words You Will See
      - One entry in a gazetteer — a place, with its names, attributes, and geometry — or the statement that the gazetteer has none.
    * - **Document**
      - A text together with its toponyms and the features they refer to.
+   * - **Annotation**
+     - A toponym together with the feature it refers to, made by a module or by a human. Saved documents consist of a text and its annotations.
    * - **Recognition**
      - Finding place names in text. Stage one.
    * - **Resolution**
@@ -117,6 +119,6 @@ Words You Will See
    * - **Metadata**
      - What a module says beyond its answer, such as how sure it was.
    * - **Gold standard**
-     - Documents annotated by a human, used to train and to evaluate modules.
+     - Documents annotated by hand, used to train and to evaluate modules.
    * - **Artifact**
      - The single self-contained file an installed gazetteer consists of.

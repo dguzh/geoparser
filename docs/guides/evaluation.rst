@@ -148,6 +148,6 @@ What Is Not Measured, and Why
 
 Do not multiply the two scores to estimate the whole. A resolver may do better or worse on the names a recognizer finds than on all of them.
 
-If you need to compare your results to end-to-end figures from a shared task such as `SemEval-2019 Task 12 <https://aclanthology.org/S19-2155/>`_, where a name counts only if it was both found and resolved correctly, you have to compute them yourself.
+If you need to compare your results to end-to-end figures from a shared task such as `SemEval-2019 Task 12 <https://aclanthology.org/S19-2155/>`_, where a name counts only if it was both found and resolved correctly, these have to be computed separately.
 
 **There is no mean or median error distance**, although both are common in the literature. An unresolved name has no distance to anything, so these can only be computed for a part of the toponyms, and a resolver that skips the difficult ones looks better. They also say little when the gold standard and the resolver use the same gazetteer. A correct answer is then exactly 0 km off, so the median is 0 as soon as more than half of the answers are correct, while a few mistakes on the other side of the world dominate the mean.

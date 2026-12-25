@@ -43,7 +43,7 @@ Positions are character offsets into the text, with ``end`` exclusive. They are 
 
 Note that a feature is a specific entry in the gazetteer, not a place in the abstract, so it is worth checking which one you have picked. GeoNames distinguishes the city of Geneva (``2660646``) from the canton of the same name (``2660645``); for this sentence the city is the right answer, and training on the canton would teach the resolver the wrong association. ``Gazetteer("geonames").find("2660646")`` is the quickest way to confirm an identifier before committing to it.
 
-If a place is not in the gazetteer, use ``Feature("geonames", None)``. The same goes for texts you only annotate with place names, to train a recognizer.
+If a place is not in the gazetteer, use ``Feature("geonames", None)``.
 
 Modules take texts, toponyms, and features separately, so take the documents apart:
 
@@ -75,6 +75,18 @@ Fine-tuning a ``SpacyRecognizer`` continues the training of an existing spaCy mo
    )
 
 Texts without any toponyms are skipped.
+
+A recognizer learns nothing from features. If you only have texts with annotated place names, you can therefore do without documents and pass the toponyms directly:
+
+.. code-block:: python
+
+   recognizer.fit(
+       ["The summit was held in Geneva."],
+       [[Toponym("Geneva", 23, 29)]],
+       output_path="models/recognizer",
+   )
+
+Unlike in a document, the positions are not checked against the text here, so make sure that ``text[start:end]`` is the name.
 
 The training parameters control how the model learns. The ``epochs`` parameter determines how many times the training iterates over the texts. More epochs can improve performance but may lead to overfitting if you have limited training data. The ``batch_size`` controls how many examples are processed together during each training step. Larger batches provide more stable gradients but require more memory. The ``dropout`` rate adds regularization by randomly dropping neural network connections during training, which helps prevent overfitting. The ``learning_rate`` determines how quickly the model adjusts its parameters during training.
 

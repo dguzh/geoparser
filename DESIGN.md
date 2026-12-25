@@ -256,13 +256,17 @@ Both exports name a value after where it comes from in a document: `toponym.text
 
 ### The native format
 
-One document per line, exactly as `Document.to_dict()` produces it. The file mirrors the data model: two parallel lists.
+One document per line, exactly as `Document.to_dict()` produces it. Each annotation is a toponym together with its feature, as iterating over a document yields them.
 
 ```json
 {"text": "The summit was held in Geneva.",
- "toponyms": [{"text": "Geneva", "start": 23, "end": 29, "metadata": {"score": 0.99}}],
- "features": [{"gazetteer": "geonames", "identifier": "2660646", "metadata": {"score": 0.81}}]}
+ "annotations": [
+   {"toponym": {"text": "Geneva", "start": 23, "end": 29, "metadata": {"score": 0.99}},
+    "feature": {"gazetteer": "geonames", "identifier": "2660646", "metadata": {"score": 0.81}}}
+ ]}
 ```
+
+An annotation is information attached to a passage of text, whether by a module or by a human, so the name fits predictions and gold standards alike. Both parts are required.
 
 ### The description of a run
 
@@ -575,7 +579,7 @@ These raise and do nothing else. They live in `geoparser/removed.py` and can be 
 - projects stored by an earlier version are not converted, and stay readable with `geoparser<0.7`;
 - the SQLite project described in the JOSS paper refers to version 0.6.
 
-**A notice** at the top of the README and on the front page of the documentation, linking to the migration page. The release notes for 0.7.0 lead with the change.
+**A notice** at the top of the README and on the front page of the documentation, linking to the migration page. The page is not listed in the navigation, because it is only needed for a time. The release notes for 0.7.0 lead with the change.
 
 **The 0.6 documentation stays online** as a version on Read the Docs, for users who pin. The migration page links to it.
 
@@ -594,7 +598,9 @@ These raise and do nothing else. They live in `geoparser/removed.py` and can be 
 - **A wrapper around a resolver's answer** to hold its extras. It reintroduces a layer between toponym and feature. Rejected; `metadata` on the feature does the job once an absent feature is itself a `Feature`.
 - **Separate verbs, `recognize` and `resolve`.** Rejected for consistency with `fit`, which is shared.
 - **`Gazetteer` as an abstract interface with an `open` factory.** It anticipated gazetteers not backed by an installed file. Nobody needs that yet. Rejected; `Gazetteer("geonames")` stays.
-- **A different shape on disk than in memory,** with features nested in toponyms or written as pairs. Rejected; the file mirrors the model.
+- **Two parallel lists in the file,** as in memory. In Python, modules and evaluation need toponyms and features separately, and a document pairs and checks them. In a file nobody needs them separately. Parallel lists are hard to read there, and an edit to only one of them silently shifts every feature after it. Rejected in favour of a list of annotations.
+- **The feature inside the toponym in the file.** It suggests a `toponym.feature` that does not exist. Rejected.
+- **Documents with only one of the two stages.** Toponyms that have not been resolved would make a missing feature ambiguous between "not found" and "not tried". A recognizer is trained and evaluated without documents. Features of a text as a whole, without a toponym, belong to a different task. Rejected for now; the file format could later allow annotations with only one part without invalidating existing files.
 - **A single JSON file with the run's description at the top.** Self-contained, but it cannot be appended to or read lazily, and appending is what makes a long run resumable. Rejected in favour of JSONL with a sidecar.
 - **Evaluation on documents only.** It forces building documents by hand to evaluate one stage. Rejected; there is a function per stage.
 - **An end-to-end evaluation function.** Scoring resolution on the toponyms a recognizer happened to find gives numbers that depend on the recognizer and cannot be compared between pipelines. A single pipeline F1 avoids that, but it is left out until there is a need for it. See "No end-to-end score".

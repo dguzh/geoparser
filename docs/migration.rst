@@ -1,15 +1,13 @@
+:orphan:
+
 .. _migration:
 
 Migrating to Version 0.7
 ========================
 
-Version 0.7 changes how the library is used. Earlier versions stored every text and every result in a database and handed out objects connected to it. That made simple things complicated, and it is gone: you put in texts, you get back plain documents, and you decide what to keep.
+Version 0.7 introduces a new data model. Earlier versions stored texts and results in a database and returned objects connected to it. Now, parsing a text returns a plain document with its toponyms and features, which can be used directly or saved to a file.
 
-This page shows the old and the new form of everything the documentation described before. The changes cannot be made gradually, because the old interface does not exist next to the new one. If you would rather not change your code now, stay on the previous version. Its documentation remains `available <https://docs.geoparser.app/en/0.6.2/>`_:
-
-.. code-block:: bash
-
-   pip install "geoparser<0.7"
+This page lists all changes to the interface, with the old and the new form side by side. For a script that parses texts and reads the results, `Reading Results`_ and `Choosing a Gazetteer`_ cover everything. The most common old forms raise an error that names the new one.
 
 What Stays the Same
 -------------------
@@ -23,7 +21,7 @@ What Stays the Same
 Reading Results
 ---------------
 
-A toponym no longer has a ``location``. Go through the document to get each toponym together with its feature. An unresolved toponym has a feature that counts as false, instead of ``None``.
+The feature a toponym refers to is now part of the document instead of the toponym's ``location``. Going through the document gives you both together. An unresolved toponym has a feature that counts as false, instead of ``None``.
 
 .. code-block:: python
 
@@ -41,9 +39,9 @@ A toponym no longer has a ``location``. Go through the document to get each topo
        else:
            print(toponym.text, feature.data["name"])
 
-Be careful with ``feature is None``: it is never true, and does not raise an error.
+Note that ``feature is None`` is never true, so use ``not feature`` to find unresolved toponyms.
 
-A document no longer has an ``id``. Results come back in the order of the texts, so ``zip(texts, documents)`` connects them — see :doc:`guides/results`.
+Documents are connected to your own records by their order instead of an ``id``: ``zip(texts, documents)`` pairs each text with its document — see :doc:`guides/results`.
 
 Choosing a Gazetteer
 --------------------
@@ -65,7 +63,7 @@ A resolver is given the gazetteer instead of its name. Without one, it still use
 Running a Single Stage
 ----------------------
 
-``None`` is no longer accepted in place of a module. Call the module you need:
+To run only one of the two stages, call the module directly instead of passing ``None``:
 
 .. code-block:: python
 
@@ -78,7 +76,7 @@ Running a Single Stage
 Saving Results
 --------------
 
-``save=True`` and the database behind it are replaced by files. See :doc:`guides/saving`.
+Results are saved to a file instead of the database. :doc:`guides/saving` describes this in full.
 
 .. code-block:: python
 
@@ -94,7 +92,7 @@ Saving Results
 Projects
 --------
 
-``Project`` is gone. What it did is now done with lists of documents and files:
+Lists of documents and files take the place of ``Project``:
 
 .. list-table::
    :header-rows: 1
@@ -135,7 +133,7 @@ Comparing two pipelines, for example:
    strict = Geoparser(recognizer, strict_resolver).parse(texts)
    loose = Geoparser(recognizer, loose_resolver).parse(texts)
 
-**Projects you have already stored are not converted.** They stay in the file ``geoparser.db``, which version 0.7 does not touch, and can be read with ``geoparser<0.7``. If you want to continue using their results, export them from there.
+Projects created with an earlier version are not converted. They remain in the file ``geoparser.db`` and can be read with version 0.6, as described at the end of this page.
 
 Annotations and Training
 ------------------------
@@ -179,12 +177,12 @@ Modules are trained directly:
    recognizer.fit(texts, toponyms, output_path="models/recognizer")
    resolver.fit(texts, toponyms, features, output_path="models/resolver")
 
-What you previously had to write yourself to compare predictions to annotations is now part of the library — see :doc:`guides/evaluation`.
+Comparing predictions to a gold standard is now part of the library — see :doc:`guides/evaluation`.
 
 Custom Modules
 --------------
 
-Modules return objects instead of tuples, and always answer. The class attribute ``NAME`` is no longer needed, and neither is the ``id``.
+Modules return objects instead of tuples, and give an answer for every text and every toponym. The class attribute ``NAME`` and the ``id`` are no longer needed.
 
 .. list-table::
    :header-rows: 1
@@ -237,11 +235,17 @@ For a resolver, that amounts to:
 Texts with Windows Line Endings
 -------------------------------
 
-Earlier versions converted Windows line endings (``\r\n``) before storing a text, so the positions of toponyms fitted ``document.text`` but not the text you had passed in. Texts are now left as they are, and positions fit both.
+Earlier versions converted Windows line endings (``\r\n``) before storing a text, so the positions of toponyms fitted ``document.text`` but not the text you had passed in. Texts are now kept as they are, and positions fit both.
 
-If you have saved positions for such texts, they do not match the original: they are too small by one for each line break before the toponym. Texts without Windows line endings are not affected. That includes files read with Python's ``open()`` in its default mode, which converts them.
+Positions saved with an earlier version are smaller by one for each Windows line ending before the toponym, compared to the original text. Texts without Windows line endings are not affected. That includes files read with Python's ``open()`` in its default mode, which converts them.
 
-If You Come from the Paper
---------------------------
+Working with Version 0.6
+------------------------
 
-The `article in the Journal of Open Source Software <https://doi.org/10.21105/joss.10365>`_ mentions that results can be persisted in a local SQLite project. This refers to version 0.6. Everything else it describes still applies.
+Code written for version 0.6 continues to run with that version, for example to reproduce earlier results or to read stored projects:
+
+.. code-block:: bash
+
+   pip install "geoparser<0.7"
+
+Its documentation is available `here <https://docs.geoparser.app/en/0.6.2/>`_. The `article in the Journal of Open Source Software <https://doi.org/10.21105/joss.10365>`_ also describes version 0.6 where it mentions that results can be stored in a local SQLite project. Everything else in the article applies to version 0.7 as well.

@@ -25,10 +25,14 @@ The documents you read are equal to the ones you wrote, including the metadata o
 .. code-block:: json
 
    {"text": "The summit was held in Geneva.",
-    "toponyms": [{"text": "Geneva", "start": 23, "end": 29, "metadata": {"label": "GPE"}}],
-    "features": [{"gazetteer": "geonames", "identifier": "2660646", "metadata": {"score": 0.81}}]}
+    "annotations": [
+      {"toponym": {"text": "Geneva", "start": 23, "end": 29, "metadata": {"label": "GPE"}},
+       "feature": {"gazetteer": "geonames", "identifier": "2660646", "metadata": {"score": 0.81}}}
+    ]}
 
-It is broken over several lines here only to be readable. The format mirrors the document: two parallel lists, one of toponyms and one of features. Any program that reads JSON can use it, and you can put the file under version control or send it to a colleague.
+It is broken over several lines here only to be readable. Each **annotation** is a toponym together with the feature it refers to, just as you get them when going through a document in Python. It makes no difference to the format whether a module or a human made them, so a gold standard can be saved in the same way. An unresolved toponym has a feature whose identifier is ``null``.
+
+Any program that reads JSON can use the file, and you can put it under version control or send it to a colleague.
 
 A feature is saved as a reference to the gazetteer, not with everything the gazetteer records about it. Its ``data`` and ``geometry`` are looked up when you access them, so whoever reads the file needs the same gazetteer installed. If an identifier is no longer in the installed gazetteer, for instance because the gazetteer was rebuilt from newer data, accessing the feature raises an error. To share results with someone who does not have the gazetteer, use one of the exports_ below.
 
