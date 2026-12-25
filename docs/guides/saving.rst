@@ -30,7 +30,7 @@ The documents you read are equal to the ones you wrote, including the metadata o
        "feature": {"gazetteer": "geonames", "identifier": "2660646", "metadata": {"score": 0.81}}}
     ]}
 
-It is broken over several lines here only to be readable. Each **annotation** is a toponym together with the feature it refers to, just as you get them when going through a document in Python. It makes no difference to the format whether a module or a human made them, so a gold standard can be saved in the same way. An unresolved toponym has a feature whose identifier is ``null``.
+It is broken over several lines here only to be readable. The structure and the names are the same as in Python: a document has annotations, and each annotation has a toponym and a feature. It makes no difference to the format whether a module or a human made them, so a gold standard can be saved in the same way. An unresolved toponym has a feature whose identifier is ``null``.
 
 Any program that reads JSON can use the file, and you can put it under version control or send it to a colleague.
 

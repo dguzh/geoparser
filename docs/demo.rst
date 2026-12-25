@@ -52,7 +52,7 @@ Then the mentions are grouped by the place they resolved to. Two details in this
    places = defaultdict(lambda: {"feature": None, "mentions": [], "count": 0})
 
    for document, chapter in zip(documents, chapters):
-       for toponym, feature in document:
+       for toponym, feature in document.annotations:
            if not feature:
                continue
 

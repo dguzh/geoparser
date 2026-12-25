@@ -17,13 +17,17 @@ An evaluation compares what a module predicts to what a human says is correct. T
    gold = [
        Document(
            text="Paris is the capital of France.",
-           toponyms=[Toponym("Paris", 0, 5), Toponym("France", 24, 30)],
-           features=[Feature("geonames", "2988507"), Feature("geonames", "3017382")],
+           annotations=[
+               (Toponym("Paris", 0, 5), Feature("geonames", "2988507")),
+               (Toponym("France", 24, 30), Feature("geonames", "3017382")),
+           ],
        ),
        Document(
            text="Gulliver set sail from Bristol and was shipwrecked near Lilliput.",
-           toponyms=[Toponym("Bristol", 23, 30), Toponym("Lilliput", 56, 64)],
-           features=[Feature("geonames", "2654675"), Feature("geonames", None)],
+           annotations=[
+               (Toponym("Bristol", 23, 30), Feature("geonames", "2654675")),
+               (Toponym("Lilliput", 56, 64), Feature("geonames", None)),
+           ],
        ),
    ]
 

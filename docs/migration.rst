@@ -21,7 +21,7 @@ What Stays the Same
 Reading Results
 ---------------
 
-The feature a toponym refers to is now part of the document instead of the toponym's ``location``. Going through the document gives you both together. An unresolved toponym has a feature that counts as false, instead of ``None``.
+Instead of a ``location`` on each toponym, a document now has ``annotations``, which give you each toponym together with the feature it refers to. An unresolved toponym has a feature that counts as false, instead of ``None``.
 
 .. code-block:: python
 
@@ -33,7 +33,7 @@ The feature a toponym refers to is now part of the document instead of the topon
            print(toponym.text, toponym.location.data["name"])
 
    # Now
-   for toponym, feature in document:
+   for toponym, feature in document.annotations:
        if not feature:
            print(toponym.text, "not resolved")
        else:
@@ -155,8 +155,7 @@ Annotated texts are documents, too. They are created directly, or read from the 
    gold = [
        Document(
            text="The summit was held in Geneva.",
-           toponyms=[Toponym("Geneva", 23, 29)],
-           features=[Feature("geonames", "2660646")],
+           annotations=[(Toponym("Geneva", 23, 29), Feature("geonames", "2660646"))],
        ),
    ]
    gold = read_annotations("annotations.json")

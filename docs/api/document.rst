@@ -11,6 +11,11 @@ Document
 .. autoclass:: geoparser.document.Document
    :members:
 
+Annotation
+----------
+
+.. autoclass:: geoparser.annotation.Annotation
+
 Toponym
 -------
 

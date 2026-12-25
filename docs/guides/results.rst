@@ -3,12 +3,12 @@
 Working with Results
 ====================
 
-This guide describes what a pipeline gives you back and how to read it: the three kinds of object a parse produces, the attributes each one carries, and the two cases — an unresolved name and a missing attribute — that any code reading results has to allow for.
+This guide describes what a pipeline gives you back and how to read it: the kinds of object a parse produces, the attributes each one carries, and the two cases — an unresolved name and a missing attribute — that any code reading results has to allow for.
 
 The Shape of the Output
 -----------------------
 
-Whatever you parse, you get **documents**. Each document holds the **toponyms** found in it and the **features** they refer to.
+Whatever you parse, you get **documents**. Each document holds a text and its **annotations**, and each annotation holds a **toponym** and the **feature** it refers to.
 
 .. code-block:: python
 
@@ -24,7 +24,7 @@ Whatever you parse, you get **documents**. Each document holds the **toponyms** 
        "The conference was held in Zurich, with satellite events in Geneva and Basel."
    )
 
-   for toponym, feature in document:
+   for toponym, feature in document.annotations:
        print(toponym.text, toponym.start, toponym.end, feature)
 
 .. code-block:: text
@@ -33,7 +33,7 @@ Whatever you parse, you get **documents**. Each document holds the **toponyms** 
    Geneva 60 66 Feature(geonames:2660646)
    Basel 71 76 Feature(geonames:2661604)
 
-Three objects, each answering a different question:
+Four objects, each answering a different question:
 
 .. list-table::
    :header-rows: 1
@@ -42,13 +42,15 @@ Three objects, each answering a different question:
    * - Object
      - What you get from it
    * - ``Document``
-     - ``text``, ``toponyms``, and ``features``
+     - ``text`` and ``annotations``
+   * - ``Annotation``
+     - ``toponym`` and ``feature``
    * - ``Toponym``
      - ``text`` as written, ``start`` and ``end`` character offsets, and ``metadata``
    * - ``Feature``
      - ``gazetteer``, ``identifier``, ``data`` attributes, ``geometry``, ``crs``, ``names``, ``source``, and ``metadata``
 
-Going through a document yields each toponym together with its feature, which is what you want most of the time. When you need only one of the two, ``document.toponyms`` and ``document.features`` are parallel: the feature at a position belongs to the toponym at the same position. A toponym on its own does not know its feature.
+An annotation can be unpacked into its two parts, as in the loop above, which is what you want most of the time. When you need only one of the two, ``document.toponyms`` and ``document.features`` give you all toponyms or all features, in the order of the annotations. A toponym on its own does not know its feature.
 
 None of these objects can be changed. A document is a finished result, and its parts are checked against each other when it is created. Full signatures are in the :doc:`../api/document` reference.
 
@@ -94,7 +96,7 @@ A module can say more than its answer. What it says is in the ``metadata`` of th
 
 .. code-block:: python
 
-   for toponym, feature in document:
+   for toponym, feature in document.annotations:
        print(toponym.text, toponym.metadata, feature.metadata)
 
 The built-in modules put two things there. ``SpacyRecognizer`` records the type spaCy assigned to the name as ``label``, for example ``GPE`` for a country or city and ``LOC`` for a mountain range. ``SentenceTransformerResolver`` records how similar the feature was to the context as ``score``, which is the number its threshold is compared to. What other modules record is up to them.
@@ -110,7 +112,7 @@ Two things are absent often enough that reading results means allowing for them.
 
 .. code-block:: python
 
-   for toponym, feature in document:
+   for toponym, feature in document.annotations:
        if not feature:
            print(f"{toponym.text}: not found in {feature.gazetteer}")
            continue

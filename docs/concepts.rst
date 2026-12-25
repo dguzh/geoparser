@@ -74,7 +74,7 @@ What Comes Out
 
 Results are shaped like the pipeline that produced them.
 
-A **document** is a text together with what was found in it. It holds **toponyms** — the place names, in the order of the text — and **features**, the places they refer to, one for each toponym. Going through a document gives you the pairs.
+A **document** is a text together with its **annotations**. Each annotation consists of a **toponym**, a place name found in the text, and a **feature**, the place it refers to. The annotations are in the order of the text.
 
 Each toponym knows its ``text`` and where it sits in the document (``start`` and ``end`` character offsets), which is how you get back to the surrounding sentence.
 
@@ -105,9 +105,9 @@ Words You Will See
    * - **Feature**
      - One entry in a gazetteer — a place, with its names, attributes, and geometry — or the statement that the gazetteer has none.
    * - **Document**
-     - A text together with its toponyms and the features they refer to.
+     - A text together with its annotations.
    * - **Annotation**
-     - A toponym together with the feature it refers to, made by a module or by a human. Saved documents consist of a text and its annotations.
+     - A toponym together with the feature it refers to, made by a module or by a human.
    * - **Recognition**
      - Finding place names in text. Stage one.
    * - **Resolution**

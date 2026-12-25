@@ -26,8 +26,7 @@ A set of annotated texts is a list of documents, the same kind of object ``Geopa
    gold = [
        Document(
            text="The summit was held in Geneva.",
-           toponyms=[Toponym("Geneva", 23, 29)],
-           features=[Feature("geonames", "2660646")],
+           annotations=[(Toponym("Geneva", 23, 29), Feature("geonames", "2660646"))],
        ),
    ]
 
@@ -45,7 +44,7 @@ Note that a feature is a specific entry in the gazetteer, not a place in the abs
 
 If a place is not in the gazetteer, use ``Feature("geonames", None)``.
 
-Modules take texts, toponyms, and features separately, so take the documents apart:
+Modules take texts, toponyms, and features separately. A document gives you each of them:
 
 .. code-block:: python
 

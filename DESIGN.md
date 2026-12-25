@@ -18,13 +18,14 @@ Text is the input. A document is the result. Two kinds of module turn one into t
 
 ## Concepts
 
-There are three data concepts, plus the gazetteer that features come from.
+There are four data concepts, plus the gazetteer that features come from.
 
 | Concept | What it is | Where it comes from |
 |---|---|---|
 | `Toponym` | A place name as written in a text, and where | A recognizer, or a human annotator |
 | `Feature` | An entry in a gazetteer, or the statement that the gazetteer has none | A resolver, or a human annotator |
-| `Document` | A text together with its toponyms and their features | `Geoparser.parse`, or a gold standard |
+| `Annotation` | A toponym together with the feature it refers to | Both of the above |
+| `Document` | A text and its annotations | `Geoparser.parse`, or a gold standard |
 
 A plain `str` is an unparsed text. A `Document` is a parsed one. That distinction is the only notion of state in the library.
 
@@ -41,7 +42,7 @@ A plain `str` is an unparsed text. A `Document` is a parsed one. That distinctio
 
 ## Data model
 
-Three immutable types. `Toponym` and `Document` are frozen dataclasses. `Feature` is a class of its own, because it loads part of its content on first access.
+Four immutable types. `Toponym` and `Document` are frozen dataclasses, and `Annotation` is a named tuple, so it can be unpacked. `Feature` is a class of its own, because it loads part of its content on first access.
 
 ```python
 @dataclass(frozen=True, slots=True)
@@ -73,13 +74,19 @@ class Feature:
         return self.identifier is not None
 
 
+class Annotation(NamedTuple):
+    toponym: Toponym
+    feature: Feature
+
+
 @dataclass(frozen=True, slots=True)
 class Document:
     text: str
-    toponyms: tuple[Toponym, ...] = ()
-    features: tuple[Feature, ...] = ()     # one per toponym
+    annotations: tuple[Annotation, ...] = ()     # plain pairs are accepted, too
 
-    def __iter__(self) -> Iterator[tuple[Toponym, Feature]]: ...
+    toponyms: tuple[Toponym, ...]       # derived from the annotations
+    features: tuple[Feature, ...]
+
     def to_dict(self) -> dict: ...
     @classmethod
     def from_dict(cls, data: dict) -> "Document": ...
@@ -108,11 +115,11 @@ It means one thing everywhere. From a resolver: "I looked and assign no entry." 
 
 ### Document
 
-A text and what was found in it. Iterating yields `(toponym, feature)` pairs. `toponyms` and `features` are also available separately, because single modules and the evaluation functions take them separately.
+A text and its annotations, the same structure as in a saved file. `toponyms` and `features` give the two halves separately, because modules and the evaluation functions take them separately. A document cannot be iterated over; `document.annotations` says what is iterated over.
 
 Constructing a document validates it:
 
-- toponyms and features have equal length;
+- every annotation is a pair of a toponym and a feature;
 - toponyms are in order of `start` and do not overlap;
 - every toponym lies inside the text;
 - `toponym.text == document.text[toponym.start:toponym.end]`.
@@ -256,7 +263,7 @@ Both exports name a value after where it comes from in a document: `toponym.text
 
 ### The native format
 
-One document per line, exactly as `Document.to_dict()` produces it. Each annotation is a toponym together with its feature, as iterating over a document yields them.
+One document per line, exactly as `Document.to_dict()` produces it. The structure is that of the document in memory.
 
 ```json
 {"text": "The summit was held in Geneva.",
@@ -321,7 +328,7 @@ The alternative is one precision, recall and F1 for the pipeline, where a topony
 | `geoparser/context/`, tags | one list of documents per run |
 | `geoparser/project/` | `io` and `evaluation` |
 | `ManualRecognizer`, `ManualResolver` | documents |
-| `Reference`, `Referent`, `toponym.location` | `Toponym`, `Feature`, pairs |
+| `Reference`, `Referent`, `toponym.location` | `Toponym`, `Feature`, `Annotation` |
 | document ids from `create_documents` | results in input order |
 | `None` as a module output | empty lists, absent features |
 | global database, `DATABASE_URL` | nothing |
@@ -331,6 +338,7 @@ SQLModel and SQLAlchemy remain dependencies only because the annotator has its o
 ```
 geoparser/
     toponym.py         Toponym
+    annotation.py      Annotation
     document.py        Document
     geoparser.py       Geoparser
     evaluation.py      evaluate_recognition, evaluate_resolution
@@ -357,7 +365,7 @@ geoparser = Geoparser(
 
 document = geoparser.parse("Heavy rain caused flooding in Manchester and Leeds.")
 
-for toponym, feature in document:
+for toponym, feature in document.annotations:
     if not feature:
         print(f"{toponym.text}: not in {feature.gazetteer}")
         continue
@@ -368,7 +376,7 @@ for toponym, feature in document:
 ### What a module said beyond its answer
 
 ```python
-for toponym, feature in document:
+for toponym, feature in document.annotations:
     print(toponym.text, toponym.metadata.get("score"), feature.metadata.get("score"))
 ```
 
@@ -381,7 +389,7 @@ articles = load_articles()
 documents = geoparser.parse([a["body"] for a in articles])
 
 for article, document in zip(articles, documents):
-    article["places"] = [feature.identifier for _, feature in document if feature]
+    article["places"] = [feature.identifier for feature in document.features if feature]
 ```
 
 ### Saving
@@ -451,8 +459,10 @@ from geoparser import Document, Feature, Toponym
 gold = [
     Document(
         text="Paris is the capital of France.",
-        toponyms=(Toponym("Paris", 0, 5), Toponym("France", 24, 30)),
-        features=(Feature("geonames", "2988507"), Feature("geonames", "3017382")),
+        annotations=[
+            (Toponym("Paris", 0, 5), Feature("geonames", "2988507")),
+            (Toponym("France", 24, 30), Feature("geonames", "3017382")),
+        ],
     ),
 ]
 ```
@@ -567,7 +577,7 @@ Building a `Geoparser`, calling `parse` on one text or several, reading a featur
 | Old use | The error points to |
 |---|---|
 | `from geoparser import Project` | the migration page |
-| `toponym.location` | iterating over the document, `document.features` |
+| `toponym.location` | `document.annotations` |
 | `SentenceTransformerResolver(gazetteer_name=...)` | `gazetteer=Gazetteer(...)` |
 | `parse(..., save=True)` | `io.write_jsonl` |
 | `Geoparser(..., resolver=None)`, `recognizer=None` | calling the module directly |
@@ -598,7 +608,7 @@ These raise and do nothing else. They live in `geoparser/removed.py` and can be 
 - **A wrapper around a resolver's answer** to hold its extras. It reintroduces a layer between toponym and feature. Rejected; `metadata` on the feature does the job once an absent feature is itself a `Feature`.
 - **Separate verbs, `recognize` and `resolve`.** Rejected for consistency with `fit`, which is shared.
 - **`Gazetteer` as an abstract interface with an `open` factory.** It anticipated gazetteers not backed by an installed file. Nobody needs that yet. Rejected; `Gazetteer("geonames")` stays.
-- **Two parallel lists in the file,** as in memory. In Python, modules and evaluation need toponyms and features separately, and a document pairs and checks them. In a file nobody needs them separately. Parallel lists are hard to read there, and an edit to only one of them silently shifts every feature after it. Rejected in favour of a list of annotations.
+- **Two parallel lists of toponyms and features,** in the file and in `Document`. Modules and evaluation need them separately, but that only requires access to both, which derived attributes give. As the stored form, parallel lists are hard to read and write by hand, and an edit to only one of them shifts every feature after it. Rejected in favour of annotations, in both places.
 - **The feature inside the toponym in the file.** It suggests a `toponym.feature` that does not exist. Rejected.
 - **Documents with only one of the two stages.** Toponyms that have not been resolved would make a missing feature ambiguous between "not found" and "not tried". A recognizer is trained and evaluated without documents. Features of a text as a whole, without a toponym, belong to a different task. Rejected for now; the file format could later allow annotations with only one part without invalidating existing files.
 - **A single JSON file with the run's description at the top.** Self-contained, but it cannot be appended to or read lazily, and appending is what makes a long run resumable. Rejected in favour of JSONL with a sidecar.

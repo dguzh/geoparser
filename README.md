@@ -49,7 +49,7 @@ document = geoparser.parse(
 )
 
 # Access results
-for toponym, feature in document:
+for toponym, feature in document.annotations:
     if feature:  # False if the name could not be resolved
         print(f"{toponym.text} -> {feature.data['name']}, {feature.data['country_name']} "
               f"({feature.data['latitude']}, {feature.data['longitude']})")

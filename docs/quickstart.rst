@@ -68,11 +68,11 @@ Each toponym knows what it says and where it sits in the text:
 
 The offsets index into ``document.text``, so ``document.text[toponym.start:toponym.end]`` is the toponym itself, and a wider slice gives you the text around it.
 
-The geographic information is in the document's **features**. There is one for each toponym, and going through the document gives you the two together:
+The geographic information is in the **features**. The document's ``annotations`` give you each toponym together with the feature it refers to:
 
 .. code-block:: python
 
-   for toponym, feature in document:
+   for toponym, feature in document.annotations:
        print(f"{toponym.text}:")
        print(f"  Name:        {feature.data.get('name')}")
        print(f"  Type:        {feature.data.get('feature_name')}")
@@ -128,7 +128,7 @@ The code above works only because every name resolved and every attribute was pr
 
    document = geoparser.parse(text)
 
-   for toponym, feature in document:
+   for toponym, feature in document.annotations:
        if not feature:
            print(f"{toponym.text}: not resolved")
        else:
@@ -147,7 +147,7 @@ Individual attributes go missing too, independently of that:
 
 .. code-block:: python
 
-   for toponym, feature in document:
+   for toponym, feature in document.annotations:
        if feature:
            print(f"{toponym.text}: {feature.data.get('country_name')!r}")
 
@@ -176,7 +176,7 @@ Parsing Several Texts
 
    for i, document in enumerate(documents, start=1):
        print(f"Document {i}:")
-       for toponym, feature in document:
+       for toponym, feature in document.annotations:
            name = feature.data.get("name") if feature else "unresolved"
            print(f"  {toponym.text} -> {name}")
 
