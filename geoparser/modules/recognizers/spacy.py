@@ -1,4 +1,5 @@
 import random
+import warnings
 from pathlib import Path
 from typing import List, Sequence, Tuple, Union
 
@@ -16,7 +17,7 @@ class SpacyRecognizer(Recognizer):
 
     Entities of location types, such as GPE (geopolitical entity), LOC (location)
     and FAC (facility), are toponyms. The entity type is in the toponym's
-    metadata as ``label``.
+    metadata as ``entity_type``.
     """
 
     def __init__(
@@ -83,7 +84,7 @@ class SpacyRecognizer(Recognizer):
 
         Returns:
             One list of toponyms per text, with the entity type spaCy assigned
-            in the metadata as ``label``
+            in the metadata as ``entity_type``
         """
         normalized_texts = [NormalizedText(text) for text in texts]
 
@@ -115,7 +116,8 @@ class SpacyRecognizer(Recognizer):
         """
         start = normalized.to_original(ent.start_char)
         end = normalized.to_original(ent.end_char)
-        return Toponym(text[start:end], start, end, metadata={"label": ent.label_})
+        metadata = {"entity_type": ent.label_}
+        return Toponym(text[start:end], start, end, metadata=metadata)
 
     def fit(
         self,
@@ -130,7 +132,7 @@ class SpacyRecognizer(Recognizer):
         """
         Fine-tune the spaCy model on texts with annotated toponyms.
 
-        Texts without toponyms are skipped.
+        Texts without toponyms teach the model what is not a place name.
 
         Args:
             texts: The texts to train on
@@ -150,8 +152,13 @@ class SpacyRecognizer(Recognizer):
         examples = self._prepare_training_data(texts, toponyms)
 
         if not examples:
-            raise ValueError(
-                "No training examples found. Ensure there are texts with toponyms."
+            raise ValueError("No training examples found. Ensure there are texts.")
+
+        if not any(toponyms):
+            warnings.warn(
+                "None of the texts contains a toponym. A model trained on such texts "
+                "alone tends to stop finding any.",
+                stacklevel=2,
             )
 
         print(f"Created {len(examples)} training examples")
@@ -233,16 +240,14 @@ class SpacyRecognizer(Recognizer):
         examples = []
 
         for text, text_toponyms in zip(texts, toponyms, strict=True):
-            if not text_toponyms:
-                continue
-
             normalized = NormalizedText(text)
 
             # Create spaCy doc from text (for training)
             doc = self.nlp.make_doc(normalized.text)
 
-            # Process text with frozen base model for label distillation
-            base_doc = base_nlp(normalized.text)
+            # Process text with frozen base model for label distillation, which is
+            # only needed if there is something to label
+            base_doc = base_nlp(normalized.text) if text_toponyms else None
 
             # Create entities from toponyms with distilled labels
             entities: List[Tuple[int, int, str]] = []

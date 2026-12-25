@@ -242,10 +242,34 @@ class TestSpacyRecognizerIntegration:
         # Assert
         assert output_path.exists()
 
-    def test_fit_skips_texts_without_toponyms(self, real_spacy_recognizer, tmp_path):
-        """Test that there is nothing to learn from texts without toponyms."""
-        with pytest.raises(ValueError, match="No training examples found"):
-            real_spacy_recognizer.fit(["No places here."], [[]], tmp_path / "model")
+    def test_fit_learns_from_texts_without_toponyms(
+        self, real_spacy_recognizer, tmp_path
+    ):
+        """Test that such texts teach the model what is not a place name."""
+        # Arrange
+        texts = ["Turkey and rice were served.", "Berlin is a city in Germany."]
+        toponyms = [[], [Toponym("Berlin", 0, 6), Toponym("Germany", 20, 27)]]
+        assert real_spacy_recognizer.predict(texts)[0]
+
+        # Act
+        real_spacy_recognizer.fit(
+            texts, toponyms, output_path=tmp_path / "model", epochs=20
+        )
+
+        # Assert
+        assert real_spacy_recognizer.predict(texts) == toponyms
+
+    def test_fit_warns_if_no_text_has_toponyms(self, real_spacy_recognizer, tmp_path):
+        """Test that such training is possible, but not unnoticed."""
+        with pytest.warns(UserWarning, match="None of the texts contains a toponym"):
+            real_spacy_recognizer.fit(
+                ["Turkey and rice were served."],
+                [[]],
+                output_path=tmp_path / "model",
+                epochs=1,
+            )
+
+        assert (tmp_path / "model").exists()
 
     def test_fit_rejects_toponyms_for_other_texts(
         self, real_spacy_recognizer, tmp_path
