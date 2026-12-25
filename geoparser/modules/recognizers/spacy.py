@@ -232,7 +232,7 @@ class SpacyRecognizer(Recognizer):
 
         examples = []
 
-        for text, text_toponyms in zip(texts, toponyms):
+        for text, text_toponyms in zip(texts, toponyms, strict=True):
             if not text_toponyms:
                 continue
 

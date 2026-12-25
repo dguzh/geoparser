@@ -184,6 +184,11 @@ class TestPredict:
 
         assert [len(found) for found in features] == [2, 0, 1]
 
+    def test_rejects_toponyms_for_other_texts(self, make_resolver):
+        """Every text needs a list of toponyms, even if it is empty."""
+        with pytest.raises(ValueError, match="shorter"):
+            make_resolver().predict(["Paris", "nothing"], [find("Paris", "Paris")])
+
     def test_no_texts(self, make_resolver):
         """Without texts there is nothing to resolve."""
         assert make_resolver().predict([], []) == []
@@ -346,6 +351,17 @@ class TestPrepareTrainingData:
         )
 
         assert data == {"sentence1": [], "sentence2": [], "label": []}
+
+    @pytest.mark.parametrize(
+        "features",
+        [[], [[]], [[Feature("geonames", "2"), Feature("geonames", "1")]]],
+    )
+    def test_rejects_features_that_do_not_line_up(self, make_resolver, features):
+        """Training must not silently leave out what has no counterpart."""
+        with pytest.raises(ValueError, match="shorter|longer"):
+            make_resolver()._prepare_training_data(
+                [self.TEXT], [find(self.TEXT, "Paris")], features
+            )
 
     @pytest.mark.parametrize("identifier", ["2", None])
     def test_rejects_features_from_another_gazetteer(self, make_resolver, identifier):

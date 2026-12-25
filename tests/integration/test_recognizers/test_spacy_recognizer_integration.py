@@ -247,6 +247,17 @@ class TestSpacyRecognizerIntegration:
         with pytest.raises(ValueError, match="No training examples found"):
             real_spacy_recognizer.fit(["No places here."], [[]], tmp_path / "model")
 
+    def test_fit_rejects_toponyms_for_other_texts(
+        self, real_spacy_recognizer, tmp_path
+    ):
+        """Test that texts without a list of toponyms are not silently left out."""
+        with pytest.raises(ValueError, match="shorter"):
+            real_spacy_recognizer.fit(
+                ["Berlin is a city.", "Paris, too."],
+                [[Toponym("Berlin", 0, 6)]],
+                tmp_path / "model",
+            )
+
     def test_line_endings_make_no_difference(self, real_spacy_recognizer):
         """Test that Windows line endings give the same toponyms, in the original text."""
         # Arrange

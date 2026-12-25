@@ -278,7 +278,7 @@ class SentenceTransformerResolver(Resolver):
         """
         normalized_texts = []
         normalized_toponyms = []
-        for text, text_toponyms in zip(texts, toponyms):
+        for text, text_toponyms in zip(texts, toponyms, strict=True):
             normalized = NormalizedText(text)
             normalized_texts.append(normalized.text)
             spans = [
@@ -761,8 +761,10 @@ class SentenceTransformerResolver(Resolver):
         labels = []  # 1 for positive, 0 for negative
 
         texts, toponyms = self._normalize(texts, toponyms)
-        for text, text_toponyms, text_features in zip(texts, toponyms, features):
-            for toponym, feature in zip(text_toponyms, text_features):
+        for text, text_toponyms, text_features in zip(
+            texts, toponyms, features, strict=True
+        ):
+            for toponym, feature in zip(text_toponyms, text_features, strict=True):
                 if feature.gazetteer != self.gazetteer.name:
                     raise ValueError(
                         f"{feature} does not belong to the gazetteer of the resolver, "
