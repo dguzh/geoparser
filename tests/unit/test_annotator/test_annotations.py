@@ -73,7 +73,7 @@ class TestReadAnnotations:
         assert not document.features[1]
 
     def test_reports_positions_that_do_not_match(self, write):
-        """Earlier versions could export positions that were off."""
+        """A file with positions that are off is not read silently."""
         path = write({**PARIS, "start": 1, "end": 6})
 
         with pytest.raises(ValueError, match="Document 0 .* does not match the text"):

@@ -8,7 +8,7 @@ This guide explains how to fine-tune modules on annotated data to improve their 
 Overview
 --------
 
-The built-in modules are pre-trained, mostly on contemporary English news. On text that differs from that, fine-tuning them on examples of your own usually helps more than any parameter.
+The built-in modules are pre-trained, mostly on contemporary English news. On text that differs from that, fine-tuning them on examples of your own can improve the results.
 
 Training works the same for both. You need texts where a human has marked the place names and, for a resolver, the places they refer to. If you do not have such annotations yet, :doc:`annotating` covers producing them. The module's ``fit()`` method learns from them and saves a new model to a folder, which you then use like any other model.
 

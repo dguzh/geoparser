@@ -105,7 +105,3 @@ These are the same kind of document a ``Geoparser`` returns, so everything that 
 A toponym with no suitable location gets a feature without an identifier. So does one that was not annotated, because a document has no way of saying "not yet". Since the two mean different things to an evaluation, ``read_annotations()`` warns you if there are any of the latter. If you only want to train or evaluate a recognizer, you can ignore the warning.
 
 The position of each toponym is checked against its text, and a mismatch is reported as an error.
-
-.. note::
-
-   Versions before 0.7 could store wrong positions for toponyms that were recognized automatically in an uploaded file with Windows line endings. If ``read_annotations()`` reports a mismatch in an older file, this is the likely reason. The affected positions are too large by one for each line break before them.
