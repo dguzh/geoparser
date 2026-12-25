@@ -133,21 +133,37 @@ class TestDocumentDict:
         [Feature("geonames", "2988507", {"score": 0.7}), Feature("geonames", None)],
     )
 
-    def test_mirrors_the_model(self):
-        """The dictionary has two parallel lists, like the document."""
+    def test_keeps_toponyms_and_features_together(self):
+        """Each annotation has a toponym and its feature, as iterating yields them."""
         assert self.DOCUMENT.to_dict() == {
             "text": TEXT,
-            "toponyms": [
-                {"text": "Paris", "start": 0, "end": 5, "metadata": {"label": "GPE"}},
-                {"text": "France", "start": 24, "end": 30, "metadata": {}},
-            ],
-            "features": [
+            "annotations": [
                 {
-                    "gazetteer": "geonames",
-                    "identifier": "2988507",
-                    "metadata": {"score": 0.7},
+                    "toponym": {
+                        "text": "Paris",
+                        "start": 0,
+                        "end": 5,
+                        "metadata": {"label": "GPE"},
+                    },
+                    "feature": {
+                        "gazetteer": "geonames",
+                        "identifier": "2988507",
+                        "metadata": {"score": 0.7},
+                    },
                 },
-                {"gazetteer": "geonames", "identifier": None, "metadata": {}},
+                {
+                    "toponym": {
+                        "text": "France",
+                        "start": 24,
+                        "end": 30,
+                        "metadata": {},
+                    },
+                    "feature": {
+                        "gazetteer": "geonames",
+                        "identifier": None,
+                        "metadata": {},
+                    },
+                },
             ],
         }
 
@@ -164,8 +180,12 @@ class TestDocumentDict:
         document = Document.from_dict(
             {
                 "text": TEXT,
-                "toponyms": [{"text": "Paris", "start": 0, "end": 5}],
-                "features": [{"gazetteer": "geonames", "identifier": "2988507"}],
+                "annotations": [
+                    {
+                        "toponym": {"text": "Paris", "start": 0, "end": 5},
+                        "feature": {"gazetteer": "geonames", "identifier": "2988507"},
+                    }
+                ],
             }
         )
 
@@ -175,7 +195,7 @@ class TestDocumentDict:
     def test_checks_what_it_reads(self):
         """A file with inconsistent offsets is rejected."""
         data = self.DOCUMENT.to_dict()
-        data["toponyms"][0]["end"] = 4
+        data["annotations"][0]["toponym"]["end"] = 4
 
         with pytest.raises(ValueError, match="does not match the text"):
             Document.from_dict(data)

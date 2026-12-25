@@ -147,7 +147,17 @@ class TestRead:
         """The message says what is wrong with the line."""
         path.write_text('{"text": "Paris"}\n')
 
-        with pytest.raises(ValueError, match="Line 1 .* not a document: .*toponyms"):
+        with pytest.raises(ValueError, match="Line 1 .* not a document: .*annotations"):
+            io.read_jsonl(path)
+
+    @pytest.mark.parametrize("missing", ["toponym", "feature"])
+    def test_reports_an_incomplete_annotation(self, documents, path, missing):
+        """An annotation needs both parts. A missing one is not taken for absent."""
+        data = documents[0].to_dict()
+        del data["annotations"][1][missing]
+        path.write_text(json.dumps(data))
+
+        with pytest.raises(ValueError, match=f"Line 1 .* not a document: .*{missing}"):
             io.read_jsonl(path)
 
     def test_skips_empty_lines(self, documents, path):

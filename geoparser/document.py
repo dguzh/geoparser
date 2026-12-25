@@ -52,27 +52,27 @@ class Document:
         """
         Return the document as JSON-serialisable dictionaries and lists.
 
-        Features are represented by gazetteer and identifier. What the
+        Each toponym is stored together with its feature, as one annotation of
+        the text. Features are represented by gazetteer and identifier. What the
         gazetteer records about them is not included.
         """
         return {
             "text": self.text,
-            "toponyms": [
+            "annotations": [
                 {
-                    "text": toponym.text,
-                    "start": toponym.start,
-                    "end": toponym.end,
-                    "metadata": dict(toponym.metadata),
+                    "toponym": {
+                        "text": toponym.text,
+                        "start": toponym.start,
+                        "end": toponym.end,
+                        "metadata": dict(toponym.metadata),
+                    },
+                    "feature": {
+                        "gazetteer": feature.gazetteer,
+                        "identifier": feature.identifier,
+                        "metadata": dict(feature.metadata),
+                    },
                 }
-                for toponym in self.toponyms
-            ],
-            "features": [
-                {
-                    "gazetteer": feature.gazetteer,
-                    "identifier": feature.identifier,
-                    "metadata": dict(feature.metadata),
-                }
-                for feature in self.features
+                for toponym, feature in self
             ],
         }
 
@@ -82,12 +82,14 @@ class Document:
         Create a document from what ``to_dict`` returned.
 
         Args:
-            data: Dictionary with text, toponyms and features. Metadata may be
+            data: Dictionary with a text and its annotations. Metadata may be
                 left out.
 
         Returns:
             The document
         """
+        toponyms = [annotation["toponym"] for annotation in data["annotations"]]
+        features = [annotation["feature"] for annotation in data["annotations"]]
         return cls(
             text=data["text"],
             toponyms=tuple(
@@ -97,7 +99,7 @@ class Document:
                     end=toponym["end"],
                     metadata=toponym.get("metadata") or {},
                 )
-                for toponym in data["toponyms"]
+                for toponym in toponyms
             ),
             features=tuple(
                 Feature(
@@ -105,7 +107,7 @@ class Document:
                     identifier=feature["identifier"],
                     metadata=feature.get("metadata"),
                 )
-                for feature in data["features"]
+                for feature in features
             ),
         )
 
