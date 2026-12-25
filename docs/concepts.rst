@@ -80,7 +80,7 @@ Each toponym knows its ``text`` and where it sits in the document (``start`` and
 
 Each feature is one entry in a gazetteer. It carries the gazetteer's ``data`` for that place as a dictionary, and its ``geometry`` as a shape you can map, measure, or export. Because gazetteers differ, so do the available attributes — GeoNames calls a place's name ``name``, SwissNames3D calls it ``NAME`` — so read them defensively rather than assuming.
 
-A name that was recognized but not resolved has a feature as well: one that says there is no entry in the gazetteer. It counts as false, so checking for it takes one word. This keeps "we looked and found nothing" a proper part of the result, instead of a gap in it.
+A name that was recognized but not resolved has a feature as well: one that says there is no entry in the gazetteer. It counts as false, so checking for it takes one word. From a resolver this is a prediction, which can be wrong like any other. In a gold standard it is a fact about the gazetteer. Either way it is a proper part of the result, not a gap in it.
 
 Text In, Documents Out
 ----------------------

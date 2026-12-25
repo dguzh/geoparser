@@ -95,7 +95,7 @@ The ``model_name`` parameter specifies which SentenceTransformer model to use fo
 
 The ``gazetteer`` parameter is the gazetteer to search, which must be installed on your system. Without it, the resolver uses GeoNames, because that is what the default model was fine-tuned on. Each gazetteer has different coverage and attribute schemas, so make sure your application requirements match the gazetteer's capabilities.
 
-The ``min_similarity`` threshold controls how confident the resolver must be before accepting a match. Higher thresholds reduce false positives but may leave more toponyms unresolved. Lower thresholds resolve more toponyms but may introduce incorrect matches. If no candidates meet this threshold, the toponym remains unresolved (preserving precision over recall).
+The ``min_similarity`` threshold controls how confident the resolver must be before accepting a match. Higher thresholds reduce false positives but may leave more toponyms unresolved. Lower thresholds resolve more toponyms but may introduce incorrect matches. If no candidate meets this threshold, the resolver predicts that the gazetteer has no entry for the toponym.
 
 The ``max_tiers`` parameter controls how aggressively the resolver searches for candidates. The resolver uses an iterative strategy starting with exact string matching and progressively relaxing to phrase matching, partial matching, and fuzzy matching. For each search method, it ranks results by relevance and groups them into tiers. The ``max_tiers`` parameter determines how many of these tiers to include—higher values mean the resolver expands its search to include more potential candidates, which can help resolve difficult toponyms but increases processing time.
 

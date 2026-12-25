@@ -73,7 +73,7 @@ Fine-tuning a ``SpacyRecognizer`` continues the training of an existing spaCy mo
        learning_rate=0.001,
    )
 
-Texts without any toponyms are skipped.
+Texts without any toponyms are used as well, and show the model what is not a place name. They only make sense together with others, though: trained on such texts alone, a model soon stops finding any place names.
 
 A recognizer learns nothing from features. If you only have texts with annotated place names, you can therefore do without documents and pass the toponyms directly:
 

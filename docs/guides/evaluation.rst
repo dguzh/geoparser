@@ -31,7 +31,7 @@ An evaluation compares what a module predicts to what a human says is correct. T
        ),
    ]
 
-``Feature("geonames", None)`` says that the gazetteer has no entry for this place. That is an answer like any other, and a resolver is expected to agree with it — here, by not mistaking Gulliver's Lilliput for one of the real places of that name.
+``Feature("geonames", None)`` says that the gazetteer has no entry for this place. That is an answer like any other, and a resolver is expected to agree with it — here, by not mistaking Gulliver's Lilliput for one of the real places of that name. It holds for the version of the gazetteer you annotated with, since gazetteers grow: a place that is missing today may have an entry in a later one.
 
 The functions below take toponyms and features separately, just like the modules:
 
@@ -130,6 +130,26 @@ Both scores cover all toponyms:
      - a place
      - wrong
      - wrong
+
+Counting the places without an entry is part of the task: a resolver should notice when there is nothing to choose. Many published evaluations leave them out, however, and score only toponyms that have a location. This makes a difference for texts with many small places, such as streets in local news. To compare your results with such figures, leave them out, too:
+
+.. code-block:: python
+
+   with_entry = [
+       Document(
+           text=document.text,
+           annotations=[a for a in document.annotations if a.feature],
+       )
+       for document in gold
+   ]
+
+   scores = evaluate_resolution(
+       [document.features for document in with_entry],
+       resolver.predict(
+           [document.text for document in with_entry],
+           [document.toponyms for document in with_entry],
+       ),
+   )
 
 Distances are measured between the centers of the two places. If the gazetteer does not record where a place is, only that very entry counts as correct.
 

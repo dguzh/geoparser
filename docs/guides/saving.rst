@@ -26,13 +26,13 @@ The documents you read are equal to the ones you wrote, including the metadata o
 
    {"text": "The summit was held in Geneva.",
     "annotations": [
-      {"toponym": {"text": "Geneva", "start": 23, "end": 29, "metadata": {"label": "GPE"}},
-       "feature": {"gazetteer": "geonames", "identifier": "2660646", "metadata": {"score": 0.81}}}
+      {"toponym": {"text": "Geneva", "start": 23, "end": 29, "metadata": {"entity_type": "GPE"}},
+       "feature": {"gazetteer": "geonames", "identifier": "2660646", "metadata": {"similarity": 0.81}}}
     ]}
 
 It is broken over several lines here only to be readable. The structure and the names are the same as in Python: a document has annotations, and each annotation has a toponym and a feature. It makes no difference to the format whether a module or a human made them, so a gold standard can be saved in the same way. An unresolved toponym has a feature whose identifier is ``null``.
 
-Any program that reads JSON can use the file, and you can put it under version control or send it to a colleague.
+Any program that reads JSON can use the file, and you can put it under version control or send it to a colleague. ``start`` and ``end`` count characters as Python does, that is, Unicode code points. Languages that count differently, such as JavaScript and Java, get other positions after characters like emoji.
 
 A feature is saved as a reference to the gazetteer, not with everything the gazetteer records about it. Its ``data`` and ``geometry`` are looked up when you access them, so whoever reads the file needs the same gazetteer installed. If an identifier is no longer in the installed gazetteer, for instance because the gazetteer was rebuilt from newer data, accessing the feature raises an error. To share results with someone who does not have the gazetteer, use one of the exports_ below.
 
@@ -172,10 +172,10 @@ The columns are named after where a value comes from in a document:
      - The place it refers to. The identifier is empty if the name was not resolved
    * - ``feature.data.name``, ``feature.data.latitude``, …
      - What the gazetteer records about the place, one column per attribute
-   * - ``toponym.metadata.label``, ``feature.metadata.score``, …
+   * - ``toponym.metadata.entity_type``, ``feature.metadata.similarity``, …
      - What the modules recorded, one column per entry
 
-The long names keep things apart that would otherwise collide, such as a score from the recognizer and one from the resolver. Rename the columns you need if you prefer shorter ones. To add your own fields, use the ``document`` column to look up the record a row belongs to.
+The long names keep things apart that would otherwise collide, such as a score from a recognizer and one from a resolver. Rename the columns you need if you prefer shorter ones. To add your own fields, use the ``document`` column to look up the record a row belongs to.
 
 Exporting for a Map
 -------------------

@@ -99,7 +99,7 @@ A module can say more than its answer. What it says is in the ``metadata`` of th
    for toponym, feature in document.annotations:
        print(toponym.text, toponym.metadata, feature.metadata)
 
-The built-in modules put two things there. ``SpacyRecognizer`` records the type spaCy assigned to the name as ``label``, for example ``GPE`` for a country or city and ``LOC`` for a mountain range. ``SentenceTransformerResolver`` records how similar the feature was to the context as ``score``, which is the number its threshold is compared to. What other modules record is up to them.
+The built-in modules put two things there. ``SpacyRecognizer`` records the type spaCy assigned to the name as ``entity_type``, for example ``GPE`` for a country or city and ``LOC`` for a mountain range. ``SentenceTransformerResolver`` records how similar the description of the place was to the context as ``similarity``, which is the number its threshold ``min_similarity`` is compared to. What other modules record is up to them.
 
 Metadata belongs to the module that wrote it. The library carries it along and saves it with the results, but never reads it, and scores from different modules are not comparable.
 
@@ -108,7 +108,7 @@ What May Be Missing
 
 Two things are absent often enough that reading results means allowing for them.
 
-**A toponym may not be resolved**, either because the place is not in the gazetteer or because no candidate passed the resolver's similarity threshold. It still has a feature, but one whose ``identifier`` is ``None``. Such a feature counts as false, has no ``data``, no ``names`` and no ``geometry``, and tells you which gazetteer has no entry:
+**A toponym may not be resolved.** It still has a feature, but one whose ``identifier`` is ``None``, which says that the gazetteer has no entry for the place. Such a feature counts as false, has no ``data``, no ``names`` and no ``geometry``, and tells you which gazetteer it refers to:
 
 .. code-block:: python
 
@@ -117,6 +117,8 @@ Two things are absent often enough that reading results means allowing for them.
            print(f"{toponym.text}: not found in {feature.gazetteer}")
            continue
        print(f"{toponym.text}: {feature.data.get('name')}")
+
+This is a prediction like any other, and it can be wrong. ``SentenceTransformerResolver`` predicts that there is no entry if no candidate is similar enough to the context, so an unresolved toponym may well be in the gazetteer. Searching for it, as described in :doc:`gazetteers`, tells you.
 
 .. warning::
 

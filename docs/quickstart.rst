@@ -141,7 +141,9 @@ The code above works only because every name resolved and every attribute was pr
    Atlantic: Atlantic Ocean
    Antarctica: Antarctica
 
-Every toponym has a feature, but a feature can say that the gazetteer has no entry. That is what happened to South Georgia here: the name was recognized but not resolved. Such a feature counts as false, so ``if not feature`` is the check. There are two reasons this can happen: the place may be absent from the gazetteer, or no candidate may have passed the resolver's similarity threshold.
+Every toponym has a feature, but it can be one without an entry, which says that the gazetteer does not contain the place. Such a feature counts as false, so ``if not feature`` is the check.
+
+Like every answer of a resolver, this is a prediction, and it can be wrong. For South Georgia it is: GeoNames does contain the island, but its similarity to the context stayed just below the resolver's threshold. :ref:`quickstart-customizing` shows how to lower it.
 
 Individual attributes go missing too, independently of that:
 

@@ -111,7 +111,7 @@ A feature whose `identifier` is `None` states that the gazetteer has no entry fo
 - can carry `metadata`, for example a resolver's reason for not resolving;
 - equals another absent feature of the same gazetteer.
 
-It means one thing everywhere. From a resolver: "I looked and assign no entry." In a gold standard: "this place is not in the gazetteer."
+It means one thing everywhere: the gazetteer has no entry for this place. In a gold standard that is a fact, for the version of the gazetteer it was annotated with. From a resolver it is a prediction, which can be wrong like any other. This is what entity linking calls NIL. There is no separate way to say "I do not know", because a module always answers; it can express doubt in `metadata`.
 
 ### Document
 
@@ -133,15 +133,15 @@ This is the one place where toponyms meet their text, so it is the one place the
 `metadata` on `Toponym` and `Feature` is where a module puts anything beyond its answer: a confidence score, a label, ranked candidates, the evidence a language model gave.
 
 ```python
-Toponym("Paris", 0, 5, metadata={"score": 0.98, "label": "GPE"})
-Feature("geonames", "2988507", metadata={"score": 0.71, "evidence": "…"})
+Toponym("Paris", 0, 5, metadata={"entity_type": "GPE"})
+Feature("geonames", "2988507", metadata={"similarity": 0.71, "evidence": "…"})
 Feature("geonames", None, metadata={"reason": "below threshold"})
 ```
 
 - The library never reads it. It carries it through `parse` and writes it to files.
 - It must be JSON-serialisable.
 - It is ignored for equality and hashing.
-- Its keys belong to the module. Values from different modules are not comparable.
+- Its keys belong to the module. Values from different modules are not comparable. The built-in modules name them after their parameters: `entity_type` (`entity_types`) and `similarity` (`min_similarity`).
 
 ## Modules
 
@@ -185,7 +185,7 @@ class Resolver(Module):
 
 **Texts reach a module exactly as the user gave them,** and offsets count characters of that text. The released version converts Windows line endings (`\r\n`) before storing a text, so its offsets differ from the user's original by one character per line break. The built-in modules convert line endings internally, because models and name lookup behave differently on them, and translate offsets back. Authors of other modules decide for themselves.
 
-**Training a resolver** skips toponyms with an absent feature, and raises an error for features from a gazetteer other than its own.
+**Training a recognizer** includes texts without toponyms, because an empty document says that there are none. If no text has any, there is a warning: a model trained on such texts alone stops finding place names. **Training a resolver** skips toponyms with an absent feature, and raises an error for features from a gazetteer other than its own.
 
 Compared with the released interface:
 
@@ -259,7 +259,7 @@ to_geojson(documents) -> dict               # one GeoJSON feature per resolved t
 
 GeoJSON requires WGS84 coordinates, so `to_geojson` converts geometries from the gazetteer's `crs` where it differs, and leaves out elevations.
 
-Both exports name a value after where it comes from in a document: `toponym.text`, `feature.identifier`, `feature.data.name`, `feature.metadata.score`. This keeps apart what the gazetteer calls an attribute, what a module calls a score and what the library provides, whatever names a gazetteer or module chooses. The column `document` is the position of the document in the input. The properties of a GeoJSON feature are the columns of its row in the table.
+Both exports name a value after where it comes from in a document: `toponym.text`, `feature.identifier`, `feature.data.name`, `feature.metadata.similarity`. This keeps apart what the gazetteer calls an attribute, what a module calls a score and what the library provides, whatever names a gazetteer or module chooses. The column `document` is the position of the document in the input. The properties of a GeoJSON feature are the columns of its row in the table.
 
 ### The native format
 
@@ -268,12 +268,14 @@ One document per line, exactly as `Document.to_dict()` produces it. The structur
 ```json
 {"text": "The summit was held in Geneva.",
  "annotations": [
-   {"toponym": {"text": "Geneva", "start": 23, "end": 29, "metadata": {"score": 0.99}},
-    "feature": {"gazetteer": "geonames", "identifier": "2660646", "metadata": {"score": 0.81}}}
+   {"toponym": {"text": "Geneva", "start": 23, "end": 29, "metadata": {"entity_type": "GPE"}},
+    "feature": {"gazetteer": "geonames", "identifier": "2660646", "metadata": {"similarity": 0.81}}}
  ]}
 ```
 
 An annotation is information attached to a passage of text, whether by a module or by a human, so the name fits predictions and gold standards alike. Both parts are required.
+
+`start` and `end` count Unicode code points, as Python and the W3C Web Annotation model do.
 
 ### The description of a run
 
@@ -307,7 +309,7 @@ Each function checks that its two arguments align and raises if they do not.
 - *Accuracy:* a prediction is correct when it equals the gold feature. That includes agreeing that there is no entry.
 - *Accuracy within a distance:* the same, but a place within `distance_km` of the correct one also counts as correct. 161 km (100 miles) is the usual threshold in the geoparsing literature.
 
-Both scores cover all toponyms. A toponym the resolver leaves unresolved is wrong unless the gold standard agrees that there is no entry, so leaving out the difficult ones does not improve a score. Distances are taken on the earth's surface between the centers of the geometries, converted to WGS84 where the gazetteer's `crs` differs. A feature without a geometry is not near any other.
+Both scores cover all toponyms. A toponym the resolver leaves unresolved is wrong unless the gold standard agrees that there is no entry, so leaving out the difficult ones does not improve a score. Published figures often leave out toponyms without a known location, so they are higher; the documentation shows how to compute a comparable one. Distances are taken on the earth's surface between the centers of the geometries, converted to WGS84 where the gazetteer's `crs` differs. A feature without a geometry is not near any other.
 
 Passing two resolvers' outputs measures their agreement instead of their accuracy.
 
@@ -377,7 +379,7 @@ for toponym, feature in document.annotations:
 
 ```python
 for toponym, feature in document.annotations:
-    print(toponym.text, toponym.metadata.get("score"), feature.metadata.get("score"))
+    print(toponym.text, toponym.metadata.get("entity_type"), feature.metadata.get("similarity"))
 ```
 
 ### A corpus, joined to your own records
