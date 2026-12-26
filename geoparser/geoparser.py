@@ -2,7 +2,12 @@ from importlib import metadata
 from itertools import islice
 from typing import Any, Dict, Iterable, Iterator, List, Sequence, Union, overload
 
-from geoparser.document import Document, check_features, check_toponyms
+from geoparser.document import (
+    Document,
+    check_features,
+    check_texts,
+    check_toponyms,
+)
 from geoparser.modules.recognizers import Recognizer
 from geoparser.modules.resolvers import Resolver
 from geoparser.removed import removed, removed_argument
@@ -71,10 +76,13 @@ class Geoparser:
         Returns:
             A document if a single text was passed, or a list of documents if a
             sequence of texts was passed
+
+        Raises:
+            TypeError: If something else than texts is passed
         """
         if isinstance(texts, str):
             return self._parse([texts])[0]
-        return self._parse(list(texts))
+        return self._parse(check_texts(texts))
 
     def pipe(self, texts: Iterable[str], batch_size: int = 32) -> Iterator[Document]:
         """
@@ -104,7 +112,7 @@ class Geoparser:
     def _pipe(self, texts: Iterator[str], batch_size: int) -> Iterator[Document]:
         """Yield the documents of one batch after the other."""
         while batch := list(islice(texts, batch_size)):
-            yield from self._parse(batch)
+            yield from self._parse(check_texts(batch))
 
     def _parse(self, texts: List[str]) -> List[Document]:
         """
@@ -124,13 +132,11 @@ class Geoparser:
             return []
 
         # Toponyms are checked before any time is spent resolving them
-        toponyms = self.recognizer.predict(texts)
-        self._check_length(self.recognizer, toponyms, texts)
+        toponyms = self._predict(self.recognizer, texts)
         for text, text_toponyms in zip(texts, toponyms):
             check_toponyms(text, text_toponyms)
 
-        features = self.resolver.predict(texts, toponyms)
-        self._check_length(self.resolver, features, texts)
+        features = self._predict(self.resolver, texts, toponyms)
         for text_toponyms, text_features in zip(toponyms, features):
             check_features(text_toponyms, text_features)
 
@@ -140,13 +146,24 @@ class Geoparser:
         ]
 
     @staticmethod
-    def _check_length(module, results: Sequence, texts: Sequence[str]) -> None:
-        """Check that a module returned one result per text."""
+    def _predict(module, texts: List[str], *inputs: Any) -> List[List[Any]]:
+        """Run a module and check that it returned one list of results per text."""
+        name = type(module).__name__
+        results = module.predict(texts, *inputs)
+        if results is None:
+            raise TypeError(f"{name}.predict() returned None instead of its results")
+        results = list(results)
         if len(results) != len(texts):
             raise ValueError(
-                f"{type(module).__name__} returned results for {len(results)} texts, "
-                f"but was given {len(texts)}"
+                f"{name} returned results for {len(results)} texts, but was given "
+                f"{len(texts)}"
             )
+        if any(result is None for result in results):
+            raise TypeError(
+                f"{name} returned None for a text. If there is nothing to return, it "
+                "has to be an empty list."
+            )
+        return [list(result) for result in results]
 
     def describe(self) -> Dict[str, Any]:
         """

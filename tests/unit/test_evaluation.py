@@ -216,3 +216,24 @@ class TestEvaluateResolution:
         """Both sides must cover the same texts."""
         with pytest.raises(ValueError, match="1 texts, but .* for 2"):
             evaluate_resolution([[]], [[], []])
+
+
+@pytest.mark.unit
+class TestIterators:
+    """Test that iterators are not used up by the checks."""
+
+    def test_recognition(self):
+        """A filtered list of toponyms is an iterator."""
+        toponym = Toponym("Bern", 0, 4)
+
+        scores = evaluate_recognition([[toponym]], [filter(None, [toponym])])
+
+        assert scores.recall == 1
+
+    def test_resolution(self):
+        """A generator of features is one as well."""
+        feature = Feature("geonames", "1")
+
+        scores = evaluate_resolution([[feature]], [(f for f in [feature])])
+
+        assert scores.accuracy == 1

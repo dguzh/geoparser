@@ -31,7 +31,8 @@ def removed_argument(name: str, instead: str) -> t.Callable[[t.Callable], t.Call
 
     Args:
         name: Name of the argument
-        instead: What to use instead, as a sentence
+        instead: What to use instead, as a sentence. ``{value!r}`` stands for the
+            value that was passed.
 
     Returns:
         Decorator for the function that no longer has the argument
@@ -41,7 +42,8 @@ def removed_argument(name: str, instead: str) -> t.Callable[[t.Callable], t.Call
         @functools.wraps(function)
         def wrapper(*args, **kwargs):
             if name in kwargs:
-                raise TypeError(removed(f"The argument '{name}'", instead))
+                message = instead.format(value=kwargs[name])
+                raise TypeError(removed(f"The argument '{name}'", message))
             return function(*args, **kwargs)
 
         return wrapper

@@ -7,6 +7,7 @@ the embedding of a text counts its words, so texts sharing words are similar.
 
 import re
 import zlib
+from pathlib import Path
 from unittest.mock import Mock
 
 import pytest
@@ -121,6 +122,12 @@ class TestInitialization:
             "attribute_map": None,
         }
 
+    def test_accepts_the_path_of_a_model(self, make_resolver):
+        """A trained model is given by its path."""
+        resolver = make_resolver(model_name=Path("models/resolver"))
+
+        assert resolver.config["model_name"] == str(Path("models/resolver"))
+
     def test_reports_a_missing_gazetteer_before_loading_models(
         self, make_artifact, monkeypatch
     ):
@@ -198,6 +205,19 @@ class TestPredict:
         feature = make_resolver().predict(["Qqq"], [find("Qqq", "Qqq")])[0][0]
 
         assert feature == Feature("geonames", None)
+
+    def test_absent_features_do_not_share_metadata(self, make_resolver):
+        """A note on one toponym does not appear on another."""
+        features = make_resolver().predict(["Qqq"] * 2, [find("Qqq", "Qqq")] * 2)
+
+        features[0][0].metadata["note"] = "fictional"
+
+        assert features[1][0].metadata == {}
+
+    def test_rejects_a_single_text(self, make_resolver):
+        """A string would be read character by character."""
+        with pytest.raises(TypeError, match="Expected several texts"):
+            make_resolver().predict("Paris", [find("Paris", "Paris")])
 
     def test_candidates_below_the_threshold_give_an_absent_feature(self, make_resolver):
         """A candidate that is not similar enough is not chosen."""
@@ -277,6 +297,23 @@ class TestExtractContext:
         context = make_resolver()._extract_context(text, paris, paris + 5)
 
         assert context == "They leave. Paris waits. Trains stop."
+
+    @pytest.mark.parametrize(
+        "toponym, expected",
+        [(" Paris", "Paris waits."), (" ", "Night falls.")],
+        ids=["between two sentences", "after the last sentence"],
+    )
+    def test_toponym_starting_outside_of_a_sentence(
+        self, make_resolver, monkeypatch, toponym, expected
+    ):
+        """Spaces between sentences belong to none of them."""
+        monkeypatch.setattr(StandInTransformer, "max_seq_length", 4)
+        text = "It rains. They leave. Paris waits. Trains stop. Night falls. "
+        start = text.rindex(toponym)
+
+        context = make_resolver()._extract_context(text, start, start + len(toponym))
+
+        assert context == expected
 
 
 @pytest.mark.unit

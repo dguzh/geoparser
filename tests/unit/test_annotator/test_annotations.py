@@ -74,6 +74,20 @@ class TestReadAnnotations:
             (document,) = read_annotations(path)
         assert not document.features[1]
 
+    @pytest.mark.parametrize("opened", [True, False])
+    def test_leaves_out_texts_that_were_never_opened(self, write, opened):
+        """Nobody has looked for toponyms in them, so there may be some."""
+        path = write()
+        data = json.loads(path.read_text())
+        data["documents"][0]["spacy_applied"] = opened
+        path.write_text(json.dumps(data))
+
+        if opened:
+            assert read_annotations(path) == [Document("Paris is not Atlantis.")]
+        else:
+            with pytest.warns(UserWarning, match="1 of 1 texts .* never opened"):
+                assert read_annotations(path) == []
+
     def test_reports_positions_that_do_not_match(self, write):
         """A file with positions that are off is not read silently."""
         path = write({**PARIS, "start": 1, "end": 6})

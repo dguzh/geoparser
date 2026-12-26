@@ -20,6 +20,8 @@ If the run is interrupted, everything finished so far is in the file.
 
 ``pipe()`` processes the texts in batches of 32, and an interruption costs you at most the batch that was being processed. You can choose another size with ``pipe(texts, batch_size=100)``.
 
+A single text can have up to 1,000,000 characters with ``SpacyRecognizer``. Split longer ones, for example a book into its chapters.
+
 Continuing After an Interruption
 --------------------------------
 

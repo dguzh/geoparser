@@ -52,7 +52,7 @@ Four objects, each answering a different question:
 
 An annotation can be unpacked into its two parts, as in the loop above, which is what you want most of the time. When you need only one of the two, ``document.toponyms`` and ``document.features`` give you all toponyms or all features, in the order of the annotations. A toponym on its own does not know its feature.
 
-None of these objects can be changed. A document is a finished result, and its parts are checked against each other when it is created. Full signatures are in the :doc:`../api/document` reference.
+A document is a finished result: its text and annotations cannot be changed, and they are checked against each other when it is created. Only the ``metadata`` is an ordinary dictionary, to which you can add notes of your own. Full signatures are in the :doc:`../api/document` reference.
 
 Toponyms
 --------

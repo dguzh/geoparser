@@ -89,7 +89,7 @@ def evaluate_recognition(
         TypeError: If something else than toponyms is passed
         ValueError: If gold and predicted toponyms are not from the same texts
     """
-    _check_shape(gold, predicted, Toponym)
+    gold, predicted = _check_shape(gold, predicted, Toponym)
 
     true_positives = false_positives = false_negatives = 0
     for index, (gold_toponyms, predicted_toponyms) in enumerate(zip(gold, predicted)):
@@ -150,7 +150,7 @@ def evaluate_resolution(
             toponyms, or if a gazetteer needed for the distances is not
             installed or does not have one of the entries
     """
-    _check_shape(gold, predicted, Feature)
+    gold, predicted = _check_shape(gold, predicted, Feature)
     for index, (gold_features, predicted_features) in enumerate(zip(gold, predicted)):
         if len(gold_features) != len(predicted_features):
             raise ValueError(
@@ -172,8 +172,11 @@ def evaluate_resolution(
     )
 
 
-def _check_shape(gold: t.Sequence, predicted: t.Sequence, expected: type) -> None:
-    """Check that both sides cover the same number of texts, and their type."""
+def _check_shape(
+    gold: t.Sequence, predicted: t.Sequence, expected: type
+) -> t.Tuple[t.List[t.List], t.List[t.List]]:
+    """Check the number of texts and the type of both sides, and return them as lists."""
+    gold, predicted = [list(x) for x in gold], [list(x) for x in predicted]
     if len(gold) != len(predicted):
         raise ValueError(
             f"The gold standard covers {len(gold)} texts, but there are predictions "
@@ -185,6 +188,7 @@ def _check_shape(gold: t.Sequence, predicted: t.Sequence, expected: type) -> Non
                 f"Expected a list of {expected.__name__} objects for each text, "
                 f"got {type(item).__name__}"
             )
+    return gold, predicted
 
 
 def _share(correct: int, wrong: int, errors: int) -> float:

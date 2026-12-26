@@ -17,6 +17,9 @@ def read_annotations(path: t.Union[str, "os.PathLike[str]"]) -> t.List[Document]
     """
     Read a file downloaded from the annotator.
 
+    Texts that were never opened in the annotator are left out, because nobody has
+    looked for toponyms in them. There is a warning about it.
+
     A toponym marked as having no suitable location gets an absent feature. So
     does a toponym that was not annotated with a location at all. Because that
     is not the same, there is a warning about the latter.
@@ -27,6 +30,9 @@ def read_annotations(path: t.Union[str, "os.PathLike[str]"]) -> t.List[Document]
     Returns:
         One document per annotated text
 
+    Warns:
+        UserWarning: If texts were not opened, or toponyms not annotated
+
     Raises:
         ValueError: If the position of a toponym does not match its text
     """
@@ -34,9 +40,12 @@ def read_annotations(path: t.Union[str, "os.PathLike[str]"]) -> t.List[Document]
     gazetteer = data["gazetteer"]
 
     documents = []
-    unannotated = total = 0
+    unopened = unannotated = total = 0
     for index, entry in enumerate(data["documents"]):
         text = entry["text"]
+        if entry.get("spacy_applied") is False and not entry["toponyms"]:
+            unopened += 1
+            continue
         annotations = []
         for toponym in sorted(entry["toponyms"], key=lambda item: item["start"]):
             start, end = toponym["start"], toponym["end"]
@@ -55,6 +64,13 @@ def read_annotations(path: t.Union[str, "os.PathLike[str]"]) -> t.List[Document]
             raise ValueError(f"Document {index} in {path}: {error}") from error
         documents.append(document)
 
+    if unopened:
+        warnings.warn(
+            f"{unopened} of {len(data['documents'])} texts in {path} were never opened "
+            "in the annotator. They are left out, since they would otherwise count as "
+            "texts without any toponyms.",
+            stacklevel=2,
+        )
     if unannotated:
         warnings.warn(
             f"{unannotated} of {total} toponyms in {path} have not been annotated with "

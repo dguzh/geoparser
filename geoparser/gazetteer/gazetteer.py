@@ -7,7 +7,6 @@ file) and exposes name search and identifier lookup over its features.
 
 from __future__ import annotations
 
-import re
 from typing import List, Optional
 
 from geoparser.gazetteer.artifact import open_artifact
@@ -74,8 +73,8 @@ class Gazetteer:
         Raises:
             ValueError: If an unknown search method is specified
         """
-        # Remove quotes and trim whitespace
-        normalized_name = re.sub(r'"', "", name).strip()
+        # SQLite cannot search for quotes and NUL characters
+        normalized_name = name.replace('"', "").replace("\0", " ").strip()
         if not normalized_name:
             return []
 

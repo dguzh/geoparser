@@ -36,3 +36,16 @@ class TestToponym:
         """Attributes cannot be reassigned."""
         with pytest.raises(dataclasses.FrozenInstanceError):
             PARIS.start = 3
+
+    def test_metadata_is_copied(self):
+        """Changing the metadata of one toponym does not affect another."""
+        metadata = {"label": "GPE"}
+        first, second = (Toponym("Paris", 0, 5, metadata) for _ in range(2))
+
+        first.metadata["note"] = "checked"
+
+        assert second.metadata == metadata == {"label": "GPE"}
+
+    def test_metadata_may_be_none(self):
+        """None means the same as no metadata, as it does for features."""
+        assert Toponym("Paris", 0, 5, None).metadata == {}

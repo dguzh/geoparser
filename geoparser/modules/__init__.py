@@ -3,6 +3,8 @@ from importlib import import_module
 from geoparser.modules.recognizers import Recognizer
 from geoparser.modules.resolvers import Resolver
 
+__all__ = ["Recognizer", "Resolver", "SentenceTransformerResolver", "SpacyRecognizer"]
+
 # The built-in modules are imported when they are first accessed, because the
 # machine learning libraries behind them take seconds to load
 _MODULE_PATHS = {

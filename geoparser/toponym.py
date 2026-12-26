@@ -29,6 +29,10 @@ class Toponym:
     end: int
     metadata: t.Mapping[str, t.Any] = field(default_factory=dict, compare=False)
 
+    def __post_init__(self):
+        """Keep a copy of the metadata, so that toponyms do not share it."""
+        object.__setattr__(self, "metadata", dict(self.metadata or {}))
+
     @property
     def location(self) -> t.NoReturn:
         """Say how to get to the feature of a toponym."""

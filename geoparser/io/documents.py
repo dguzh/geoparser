@@ -46,17 +46,16 @@ def save_documents(
             "to_geojson() to create a map."
         )
 
-    # Whatever fails before there is a first document leaves the file as it is
-    remaining = each_document(documents)
-    first = list(islice(remaining, 1))
+    lines = (_create_line(document) for document in each_document(documents))
+    # Whatever fails before there is a first line leaves the file as it is
+    first = list(islice(lines, 1))
     with open(
         path, "a" if append else "w", encoding="utf-8", newline="\n", buffering=1
     ) as file:
         if not _ends_with_newline(path):
             file.write("\n")
-        for document in chain(first, remaining):
-            line = json.dumps(document.to_dict(), ensure_ascii=False, allow_nan=False)
-            file.write(line + "\n")
+        for line in chain(first, lines):
+            file.write(line)
 
 
 def load_documents(path: PathLike) -> t.List[Document]:
@@ -99,6 +98,11 @@ def each_document(documents: Documents) -> t.Iterator[Document]:
         if not isinstance(document, Document):
             raise TypeError(f"Expected documents, got {type(document).__name__}")
         yield document
+
+
+def _create_line(document: Document) -> str:
+    """Create the line of a file that holds a document."""
+    return json.dumps(document.to_dict(), ensure_ascii=False, allow_nan=False) + "\n"
 
 
 def _parse_line(line: bytes, number: int, path: PathLike) -> Document:

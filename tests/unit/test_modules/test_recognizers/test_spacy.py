@@ -166,6 +166,23 @@ class TestSpacyRecognizerPredict:
     """Test SpacyRecognizer predict method."""
 
     @patch("geoparser.modules.recognizers.spacy.spacy.load")
+    def test_rejects_a_single_text(self, mock_spacy_load):
+        """A string would be read character by character."""
+        mock_spacy_load.return_value = Mock(pipe_names=[])
+
+        with pytest.raises(TypeError, match="Expected several texts"):
+            SpacyRecognizer().predict("London")
+
+    @patch("geoparser.modules.recognizers.spacy.spacy.load")
+    def test_accepts_a_generator(self, mock_spacy_load):
+        """Every text gets its result, even if texts can only be read once."""
+        nlp = Mock(pipe_names=[])
+        nlp.pipe.side_effect = lambda texts: [Mock(ents=[]) for _ in texts]
+        mock_spacy_load.return_value = nlp
+
+        assert SpacyRecognizer().predict(t for t in ["London", "Paris"]) == [[], []]
+
+    @patch("geoparser.modules.recognizers.spacy.spacy.load")
     def test_extracts_entities_with_matching_types(self, mock_spacy_load):
         """Test that predict extracts only entities matching configured types."""
         # Arrange

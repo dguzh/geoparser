@@ -99,6 +99,15 @@ class TestGazetteerSearch:
 
         assert {feature.identifier for feature in results} == {"1"}
 
+    @pytest.mark.parametrize("method", ["exact", "phrase", "partial", "fuzzy"])
+    def test_search_ignores_nul_characters(self, make_artifact, method):
+        """Texts taken from PDF files can contain them."""
+        make_artifact()
+
+        results = Gazetteer("testgaz").search("Paris\0", method=method)
+
+        assert "1" in {feature.identifier for feature in results}
+
     def test_search_respects_limit(self, make_artifact):
         """The limit caps the number of results."""
         make_artifact(

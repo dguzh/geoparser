@@ -237,3 +237,9 @@ class TestDocumentDict:
 
         with pytest.raises(ValueError, match="does not match the text"):
             Document.from_dict(data)
+
+    @pytest.mark.parametrize("text", [None, 5, b"Paris"])
+    def test_requires_a_text(self, text):
+        """Something else than a string is not a text."""
+        with pytest.raises(TypeError, match="Expected a text"):
+            Document(text)

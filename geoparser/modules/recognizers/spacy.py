@@ -6,6 +6,7 @@ from typing import List, Sequence, Tuple, Union
 import spacy
 from spacy.training import Example
 
+from geoparser.document import check_texts
 from geoparser.modules.newlines import NormalizedText
 from geoparser.modules.recognizers import Recognizer
 from geoparser.toponym import Toponym
@@ -33,8 +34,11 @@ class SpacyRecognizer(Recognizer):
             entity_types: List of spaCy entity types to consider as toponyms
                           (default: ["FAC", "GPE", "LOC"])
         """
+        # A model that was trained is given by its path
+        model_name = str(model_name)
+
         # Initialize parent with the parameters
-        super().__init__(model_name=model_name, entity_types=entity_types)
+        super().__init__(model_name=model_name, entity_types=sorted(entity_types))
 
         # Store instance attributes directly from parameters
         self.model_name = model_name
@@ -86,6 +90,7 @@ class SpacyRecognizer(Recognizer):
             One list of toponyms per text, with the entity type spaCy assigned
             in the metadata as ``entity_type``
         """
+        texts = check_texts(texts)
         normalized_texts = [NormalizedText(text) for text in texts]
 
         # Process all texts together, which lets spaCy batch them
@@ -149,7 +154,7 @@ class SpacyRecognizer(Recognizer):
         print("Preparing training data...")
 
         # Prepare training data
-        examples = self._prepare_training_data(texts, toponyms)
+        examples = self._prepare_training_data(check_texts(texts), toponyms)
 
         if not examples:
             raise ValueError("No training examples found. Ensure there are texts.")

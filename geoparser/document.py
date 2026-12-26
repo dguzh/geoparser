@@ -35,9 +35,12 @@ class Document:
         Check that the annotations fit the text.
 
         Raises:
-            TypeError: If an annotation is not a pair of a toponym and a feature
+            TypeError: If the text is not a string, or if an annotation is not a
+                pair of a toponym and a feature
             ValueError: If a toponym does not fit the text or overlaps another
         """
+        if not isinstance(self.text, str):
+            raise TypeError(f"Expected a text, got {self.text!r}")
         annotations = tuple(_to_annotation(item) for item in self.annotations)
         object.__setattr__(self, "annotations", annotations)
         check_toponyms(self.text, self.toponyms)
@@ -130,6 +133,35 @@ def _to_annotation(item: t.Any) -> Annotation:
             f"got {item!r}"
         ) from None
     return Annotation(toponym, feature)
+
+
+def check_texts(texts: t.Iterable[str]) -> t.List[str]:
+    """
+    Check that several texts are what was passed, and return them as a list.
+
+    Args:
+        texts: The texts
+
+    Returns:
+        The texts
+
+    Raises:
+        TypeError: If a single text or something else than texts is passed
+    """
+    if isinstance(texts, str):
+        raise TypeError("Expected several texts, got a single one. Pass a list.")
+    if isinstance(texts, t.Mapping):
+        raise TypeError(
+            "Expected a list of texts, got a dictionary. Pass list(texts.values())."
+        )
+    texts = list(texts)
+    for text in texts:
+        if not isinstance(text, str):
+            raise TypeError(
+                f"Expected a text, got {text!r}. Where a text is missing, use an "
+                "empty string."
+            )
+    return texts
 
 
 def check_toponyms(text: str, toponyms: t.Sequence[Toponym]) -> None:

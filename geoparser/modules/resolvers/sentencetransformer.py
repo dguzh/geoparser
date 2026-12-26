@@ -11,6 +11,7 @@ from sentence_transformers.sentence_transformer.training_args import (
 )
 from transformers import AutoTokenizer, logging
 
+from geoparser.document import check_texts
 from geoparser.gazetteer import Feature, Gazetteer
 from geoparser.modules.newlines import NormalizedText
 from geoparser.modules.resolvers import Resolver
@@ -58,7 +59,7 @@ class SentenceTransformerResolver(Resolver):
 
     @removed_argument(
         "gazetteer_name",
-        "Pass the gazetteer itself: gazetteer=Gazetteer('geonames').",
+        "Pass the gazetteer itself: gazetteer=Gazetteer({value!r}).",
     )
     def __init__(
         self,
@@ -94,6 +95,9 @@ class SentenceTransformerResolver(Resolver):
             raise TypeError(
                 f"Expected a gazetteer, got a name. Pass Gazetteer({gazetteer!r})."
             )
+
+        # A model that was trained is given by its path
+        model_name = str(model_name)
 
         # Initialize parent with the parameters
         super().__init__(
@@ -197,7 +201,7 @@ class SentenceTransformerResolver(Resolver):
             One feature per toponym, with the similarity in the metadata as ``similarity``.
             A feature with the identifier None if no candidate was similar enough.
         """
-        # Check if there are any texts to process
+        texts = check_texts(texts)
         if not texts:
             return []
 
@@ -255,9 +259,11 @@ class SentenceTransformerResolver(Resolver):
         self.doc_objects.clear()
 
         # For what is still unresolved, predict that the gazetteer has no entry
-        absent = Feature(self.gazetteer.name, None)
         return [
-            [absent if result is None else result for result in text_results]
+            [
+                Feature(self.gazetteer.name, None) if result is None else result
+                for result in text_results
+            ]
             for text_results in results
         ]
 
@@ -522,15 +528,13 @@ class SentenceTransformerResolver(Resolver):
         doc = self.doc_objects[text]
         sentences = list(doc.sents)
 
-        # Find the sentence containing the toponym
-        target_sentence = None
-        for sent in sentences:
-            if sent.start_char <= start < sent.end_char:
-                target_sentence = sent
-                break
-
-        # Get sentence index
-        target_idx = sentences.index(target_sentence)
+        # Find the sentence containing the toponym. Spaces between two sentences
+        # belong to neither, so take the first sentence that ends after its start.
+        target_idx = next(
+            (i for i, sent in enumerate(sentences) if start < sent.end_char),
+            len(sentences) - 1,
+        )
+        target_sentence = sentences[target_idx]
         context_sentences = [target_sentence]
 
         # Calculate tokens for target sentence
@@ -681,7 +685,9 @@ class SentenceTransformerResolver(Resolver):
         print("Preparing training data...")
 
         # Step 1: Gather training data from resolved toponyms
-        training_data = self._prepare_training_data(texts, toponyms, features)
+        training_data = self._prepare_training_data(
+            check_texts(texts), toponyms, features
+        )
 
         if not training_data["sentence1"] or len(training_data["sentence1"]) == 0:
             raise ValueError(

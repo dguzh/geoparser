@@ -56,8 +56,11 @@ class TestRemoved:
 
     def test_gazetteer_name(self):
         """Resolvers are given the gazetteer, not its name."""
-        with pytest.raises(TypeError, match=f"'gazetteer_name' .*Gazetteer.* {PAGE}"):
-            SentenceTransformerResolver(gazetteer_name="geonames")
+        with pytest.raises(
+            TypeError,
+            match=rf"'gazetteer_name' .*Gazetteer\('swissnames3d'\).* {PAGE}",
+        ):
+            SentenceTransformerResolver(gazetteer_name="swissnames3d")
 
     def test_name_instead_of_a_gazetteer(self):
         """A name is not a gazetteer."""

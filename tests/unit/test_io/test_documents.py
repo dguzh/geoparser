@@ -88,6 +88,15 @@ class TestSaveDocuments:
         with pytest.raises(ValueError, match="JSON"):
             save_documents(Document("a", [(toponym, Feature("g", None))]), path)
 
+    def test_a_failure_keeps_the_existing_file(self, documents, path):
+        """Results that cannot be saved do not cost earlier ones."""
+        save_documents(documents, path)
+        toponym = Toponym("a", 0, 1, {"score": object()})
+
+        with pytest.raises(TypeError, match="JSON"):
+            save_documents(Document("a", [(toponym, Feature("g", None))]), path)
+        assert load_documents(path) == documents
+
     def test_replaces_an_existing_file(self, documents, path):
         """Without append, earlier content is gone."""
         save_documents(documents, path)

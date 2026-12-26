@@ -170,6 +170,41 @@ class TestParseChecks:
         with pytest.raises(ValueError, match="0 features for 1 toponyms"):
             geoparser.parse("Berlin")
 
+    def test_reports_none_instead_of_an_empty_list(self):
+        """Recognizers written for earlier versions return None for some texts."""
+        with pytest.raises(TypeError, match="returned None for a text.* empty list"):
+            fixed(recognized=[[], None]).parse(["one", "two"])
+
+    def test_reports_a_missing_return(self):
+        """A function without a return statement returns None."""
+        with pytest.raises(TypeError, match=r"predict\(\) returned None"):
+            fixed(recognized=None).parse("one")
+
+    def test_accepts_generators_from_modules(self):
+        """A module may use yield, for each text and for each result."""
+        feature = Feature("geonames", None)
+        geoparser = fixed(
+            recognized=(iter([Toponym("Berlin", 0, 6)]) for _ in range(2)),
+            resolved=(iter([feature]) for _ in range(2)),
+        )
+
+        documents = geoparser.parse(["Berlin", "Berlin"])
+
+        assert [document.features for document in documents] == [(feature,)] * 2
+
+    @pytest.mark.parametrize("missing", [None, float("nan"), 5])
+    def test_reports_missing_texts(self, geoparser, missing):
+        """Tables often have cells without a text."""
+        with pytest.raises(TypeError, match=f"Expected a text, got {missing}"):
+            geoparser.parse(["In Berlin", missing])
+        with pytest.raises(TypeError, match=f"Expected a text, got {missing}"):
+            list(geoparser.pipe(["In Berlin", missing]))
+
+    def test_reports_a_dictionary(self, geoparser):
+        """Its keys would otherwise be taken for the texts."""
+        with pytest.raises(TypeError, match=r"list\(texts.values\(\)\)"):
+            geoparser.parse({"a17": "In Berlin"})
+
 
 @pytest.mark.unit
 class TestPipe:
