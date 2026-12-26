@@ -20,7 +20,7 @@ Saving and Loading
 
    documents = load_documents("results.jsonl")
 
-The documents you load are equal to the ones you saved, including the metadata of the modules. If the file already exists, it is replaced. Annotated texts are documents, too, so a gold standard is saved in the same way.
+The documents you load are equal to the ones you saved, including the metadata of the modules. If the file already exists, it is replaced, and if its folder does not exist, it is created. Annotated texts are documents, too, so a gold standard is saved in the same way.
 
 For every place, the file holds the name of the gazetteer and the identifier of the entry, but not what the gazetteer records about it. ``data`` and ``geometry`` are looked up when you access them, so anyone who works with the file needs the gazetteer installed as well.
 

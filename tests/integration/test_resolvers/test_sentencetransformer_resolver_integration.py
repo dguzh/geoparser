@@ -169,25 +169,24 @@ class TestSentenceTransformerResolverIntegration:
         assert results[0][0]
         assert results[1][0]
 
-    def test_caches_context_embeddings(
+    def test_forgets_texts_after_a_call(
         self, real_sentencetransformer_resolver, andorra_gazetteer
     ):
-        """Test that resolver caches context embeddings for efficiency."""
+        """Test that nothing of the texts is kept, which makes no difference to results."""
         # Arrange
+        resolver = real_sentencetransformer_resolver
         texts = ["Andorra la Vella is the capital."]
         toponyms = [[Toponym("Andorra la Vella", 0, 16)]]
 
-        # Act - First call
-        real_sentencetransformer_resolver.predict(texts, toponyms)
-        initial_cache_size = len(real_sentencetransformer_resolver.context_embeddings)
+        # Act
+        first = resolver.predict(texts, toponyms)
+        second = resolver.predict(texts, toponyms)
 
-        # Act - Second call with same text
-        real_sentencetransformer_resolver.predict(texts, toponyms)
-        final_cache_size = len(real_sentencetransformer_resolver.context_embeddings)
-
-        # Assert - Cache should not grow on second call
-        assert initial_cache_size > 0
-        assert final_cache_size == initial_cache_size
+        # Assert
+        assert first == second
+        assert resolver.context_embeddings == {}
+        assert resolver.doc_tokens == {}
+        assert resolver.candidate_embeddings != {}
 
     def test_caches_candidate_embeddings(
         self, real_sentencetransformer_resolver, andorra_gazetteer
@@ -206,44 +205,6 @@ class TestSentenceTransformerResolverIntegration:
 
         # Assert - Should have cached candidate embeddings
         assert cache_size > 0
-
-    def test_caches_doc_tokens_for_multiple_toponyms(
-        self, real_sentencetransformer_resolver, andorra_gazetteer
-    ):
-        """Test that resolver caches document token counts when processing multiple toponyms."""
-        # Arrange
-        texts = ["Visit Andorra la Vella and les Escaldes today."]
-        toponyms = [
-            [Toponym("Andorra la Vella", 6, 22), Toponym("les Escaldes", 27, 39)]
-        ]
-
-        # Act
-        real_sentencetransformer_resolver.predict(texts, toponyms)
-
-        # Assert - Document should be in token cache
-        assert texts[0] in real_sentencetransformer_resolver.doc_tokens
-        assert isinstance(real_sentencetransformer_resolver.doc_tokens[texts[0]], int)
-
-    def test_reuses_cached_doc_tokens_across_calls(
-        self, real_sentencetransformer_resolver, andorra_gazetteer
-    ):
-        """Test that resolver reuses cached token counts across multiple predict calls."""
-        # Arrange
-        texts = ["Andorra la Vella is the capital."]
-        toponyms = [[Toponym("Andorra la Vella", 0, 16)]]
-
-        # Act - First call
-        real_sentencetransformer_resolver.predict(texts, toponyms)
-        initial_cache_size = len(real_sentencetransformer_resolver.doc_tokens)
-
-        # Act - Second call with same text
-        real_sentencetransformer_resolver.predict(texts, toponyms)
-        final_cache_size = len(real_sentencetransformer_resolver.doc_tokens)
-
-        # Assert - Cache should not grow on second call
-        assert initial_cache_size > 0
-        assert final_cache_size == initial_cache_size
-        assert texts[0] in real_sentencetransformer_resolver.doc_tokens
 
     def test_extract_context_truncates_long_text(
         self, real_sentencetransformer_resolver, andorra_gazetteer
@@ -357,6 +318,11 @@ class TestSentenceTransformerResolverIntegration:
         assert output_path.exists()
         # Check that model files were created
         assert len(list(output_path.iterdir())) > 0
+        # The resolver uses the trained model now, and says so
+        assert real_sentencetransformer_resolver.model_name == str(output_path)
+        assert real_sentencetransformer_resolver.config["model_name"] == str(
+            output_path
+        )
 
     def test_fit_raises_error_with_no_training_data(
         self,
@@ -444,7 +410,7 @@ class TestSentenceTransformerResolverIntegration:
         toponyms = [[Toponym("Andorra la Vella", 0, 16)]]
         resolver = real_sentencetransformer_resolver
         resolver.predict([text], toponyms)
-        before = resolver.context_embeddings[text]
+        before = resolver.candidate_embeddings["3041563"]
 
         # Act
         resolver.fit(
@@ -458,7 +424,7 @@ class TestSentenceTransformerResolverIntegration:
         resolver.predict([text], toponyms)
 
         # Assert
-        assert not before.equal(resolver.context_embeddings[text])
+        assert not before.equal(resolver.candidate_embeddings["3041563"])
 
     def test_fit_accepts_custom_training_parameters(
         self,

@@ -4,6 +4,7 @@ Unit tests for geoparser/io/documents.py
 
 import json
 
+import numpy as np
 import pytest
 
 from geoparser import Document, Feature, Toponym
@@ -88,12 +89,31 @@ class TestSaveDocuments:
         with pytest.raises(ValueError, match="JSON"):
             save_documents(Document("a", [(toponym, Feature("g", None))]), path)
 
+    def test_converts_numbers_from_numpy(self, path):
+        """Models often return their scores as numpy numbers."""
+        metadata = {"score": np.float32(0.5), "all": np.array([1, 2]), "n": np.int64(3)}
+        toponym = Toponym("a", np.int64(0), np.int64(1), metadata)
+
+        save_documents(Document("a", [(toponym, Feature("g", None))]), path)
+
+        (loaded,) = load_documents(path)
+        assert loaded.toponyms == (Toponym("a", 0, 1),)
+        assert loaded.toponyms[0].metadata == {"score": 0.5, "all": [1, 2], "n": 3}
+
+    def test_creates_the_folder(self, documents, tmp_path):
+        """A missing folder is no reason to lose results."""
+        path = tmp_path / "results" / "2026" / "run.jsonl"
+
+        save_documents(documents, path)
+
+        assert load_documents(path) == documents
+
     def test_a_failure_keeps_the_existing_file(self, documents, path):
         """Results that cannot be saved do not cost earlier ones."""
         save_documents(documents, path)
         toponym = Toponym("a", 0, 1, {"score": object()})
 
-        with pytest.raises(TypeError, match="JSON"):
+        with pytest.raises(TypeError, match="cannot be saved"):
             save_documents(Document("a", [(toponym, Feature("g", None))]), path)
         assert load_documents(path) == documents
 

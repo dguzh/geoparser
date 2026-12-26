@@ -2,9 +2,9 @@
 Export of documents for maps.
 """
 
-import json
 import math
 import typing as t
+from pathlib import Path
 
 from shapely import force_2d
 from shapely.geometry import mapping
@@ -12,7 +12,7 @@ from shapely.geometry import mapping
 from geoparser.gazetteer.feature import EntryNotFoundError, Feature
 from geoparser.gazetteer.projection import to_wgs84
 from geoparser.io.dataframe import create_rows
-from geoparser.io.documents import Documents, PathLike
+from geoparser.io.documents import Documents, PathLike, dump_json
 
 
 def to_geojson(documents: Documents, path: PathLike) -> None:
@@ -28,7 +28,8 @@ def to_geojson(documents: Documents, path: PathLike) -> None:
     Args:
         documents: One or more documents
         path: Path of the file, conventionally ending in ``.geojson``. An
-            existing file is replaced.
+            existing file is replaced, and its folder is created if it does not
+            exist.
 
     Warns:
         UserWarning: If the installed gazetteer does not have an entry that the
@@ -51,9 +52,10 @@ def to_geojson(documents: Documents, path: PathLike) -> None:
         ],
     }
     # Converted before the file is opened, so that an error leaves it as it is
-    content = json.dumps(collection, ensure_ascii=False, allow_nan=False)
+    content = dump_json(collection)
+    Path(path).parent.mkdir(parents=True, exist_ok=True)
     with open(path, "w", encoding="utf-8", newline="\n") as file:
-        file.write(content + "\n")
+        file.write(content)
 
 
 def _convert_geometry(feature: Feature) -> t.Optional[t.Dict[str, t.Any]]:
@@ -69,6 +71,8 @@ def _convert_geometry(feature: Feature) -> t.Optional[t.Dict[str, t.Any]]:
 
 def _convert_value(value: t.Any) -> t.Any:
     """Replace the numbers a gazetteer may hold but JSON does not have."""
+    if hasattr(value, "tolist"):
+        value = value.tolist()
     if isinstance(value, float) and not math.isfinite(value):
         return None
     return value

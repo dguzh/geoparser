@@ -57,6 +57,8 @@ A resolver is given the gazetteer instead of its name. Without one, it still use
 
    resolver = SentenceTransformerResolver(gazetteer=Gazetteer("swissnames3d"))
 
+Parameters of the built-in modules have to be given by name, as in ``SpacyRecognizer(model_name="en_core_web_trf")``.
+
 ``Gazetteer.gazetteer_name`` is now ``Gazetteer.name``, and ``Feature.gazetteer_name`` is ``Feature.gazetteer``.
 
 Running a Single Stage

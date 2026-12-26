@@ -232,7 +232,7 @@ Often a module knows more than it returns: how confident it was, which alternati
 
    Toponym("Paris", 0, 5, metadata={"score": 0.98})
 
-``with_metadata()`` returns a copy of a feature with the metadata attached. An absent feature can have metadata, too, for example the reason why nothing was chosen. The library carries metadata along and saves it with the results, but does not interpret it. Use values that JSON can represent.
+``with_metadata()`` returns a copy of a feature with the metadata attached. An absent feature can have metadata, too, for example the reason why nothing was chosen. The library carries metadata along and saves it with the results, but does not interpret it. Use values that JSON can represent, or numbers and arrays from numpy, which become ordinary numbers and lists when they are saved.
 
 Making a Module Trainable
 -------------------------

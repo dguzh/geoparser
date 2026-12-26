@@ -198,6 +198,36 @@ def check_toponyms(text: str, toponyms: t.Sequence[Toponym]) -> None:
         previous = toponym
 
 
+def check_input(
+    texts: t.Iterable[str], toponyms: t.Iterable[t.Iterable[Toponym]]
+) -> t.Tuple[t.List[str], t.List[t.List[Toponym]]]:
+    """
+    Check that toponyms fit the texts they are passed with.
+
+    Args:
+        texts: The texts
+        toponyms: The toponyms in each text
+
+    Returns:
+        The texts and the toponyms, as lists
+
+    Raises:
+        TypeError: If something else than texts and toponyms is passed
+        ValueError: If there is not one list of toponyms per text, or if a
+            toponym does not fit its text
+    """
+    texts = check_texts(texts)
+    toponyms = [list(found) for found in toponyms]
+    if len(toponyms) != len(texts):
+        raise ValueError(
+            f"Expected one list of toponyms per text, got {len(toponyms)} for "
+            f"{len(texts)} texts"
+        )
+    for text, found in zip(texts, toponyms):
+        check_toponyms(text, found)
+    return texts, toponyms
+
+
 def check_features(
     toponyms: t.Sequence[Toponym], features: t.Sequence[Feature]
 ) -> None:

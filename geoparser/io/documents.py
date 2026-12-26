@@ -30,12 +30,14 @@ def save_documents(
 
     Args:
         documents: One or more documents
-        path: Path of the file, ending in ``.jsonl``
+        path: Path of the file, ending in ``.jsonl``. Its folder is created if it
+            does not exist.
         append: If False, an existing file is replaced. If True, the documents
             are added to it.
 
     Raises:
-        TypeError: If something else than documents is passed
+        TypeError: If something else than documents is passed, or if the metadata
+            holds something that cannot be saved
         ValueError: If the path does not end in ``.jsonl``
     """
     path = Path(path)
@@ -49,6 +51,7 @@ def save_documents(
     lines = (_create_line(document) for document in each_document(documents))
     # Whatever fails before there is a first line leaves the file as it is
     first = list(islice(lines, 1))
+    path.parent.mkdir(parents=True, exist_ok=True)
     with open(
         path, "a" if append else "w", encoding="utf-8", newline="\n", buffering=1
     ) as file:
@@ -100,9 +103,40 @@ def each_document(documents: Documents) -> t.Iterator[Document]:
         yield document
 
 
+def dump_json(data: t.Any) -> str:
+    """
+    Convert data to a line of JSON that other programs can read, too.
+
+    Numbers and arrays of numpy and similar libraries, which models often return,
+    become ordinary numbers and lists.
+
+    Args:
+        data: Dictionaries, lists and values
+
+    Returns:
+        The JSON, ending with a newline character
+
+    Raises:
+        TypeError: If a value cannot be represented in JSON
+        ValueError: If a number is infinite or not a number
+    """
+    line = json.dumps(data, ensure_ascii=False, allow_nan=False, default=_convert_value)
+    return line + "\n"
+
+
+def _convert_value(value: t.Any) -> t.Any:
+    """Convert a value that JSON does not know."""
+    if hasattr(value, "tolist"):
+        return value.tolist()
+    raise TypeError(
+        f"{value!r} cannot be saved. Metadata can hold texts, numbers, lists and "
+        "dictionaries."
+    )
+
+
 def _create_line(document: Document) -> str:
     """Create the line of a file that holds a document."""
-    return json.dumps(document.to_dict(), ensure_ascii=False, allow_nan=False) + "\n"
+    return dump_json(document.to_dict())
 
 
 def _parse_line(line: bytes, number: int, path: PathLike) -> Document:

@@ -8,7 +8,7 @@ the embedding of a text counts its words, so texts sharing words are similar.
 import re
 import zlib
 from pathlib import Path
-from unittest.mock import Mock
+from unittest.mock import Mock, call
 
 import pytest
 import spacy
@@ -122,6 +122,11 @@ class TestInitialization:
             "attribute_map": None,
         }
 
+    def test_parameters_are_given_by_name(self, make_resolver):
+        """Otherwise a gazetteer in first place would be taken for the model."""
+        with pytest.raises(TypeError, match="positional"):
+            SentenceTransformerResolver(Gazetteer("geonames"))
+
     def test_accepts_the_path_of_a_model(self, make_resolver):
         """A trained model is given by its path."""
         resolver = make_resolver(model_name=Path("models/resolver"))
@@ -193,8 +198,13 @@ class TestPredict:
 
     def test_rejects_toponyms_for_other_texts(self, make_resolver):
         """Every text needs a list of toponyms, even if it is empty."""
-        with pytest.raises(ValueError, match="shorter"):
+        with pytest.raises(ValueError, match="got 1 for 2 texts"):
             make_resolver().predict(["Paris", "nothing"], [find("Paris", "Paris")])
+
+    def test_rejects_toponyms_that_do_not_fit(self, make_resolver):
+        """Toponyms of another text would resolve whatever is at their position."""
+        with pytest.raises(ValueError, match="does not match the text"):
+            make_resolver().predict(["Berlin"], [find("Paris", "Paris")])
 
     def test_no_texts(self, make_resolver):
         """Without texts there is nothing to resolve."""
@@ -255,8 +265,8 @@ class TestCaches:
 
     LONG_TEXT = "Paris is the capital of France. " + "Nothing happens here. " * 100
 
-    def test_nothing_is_embedded_twice(self, make_resolver):
-        """Contexts and candidates are only embedded once."""
+    def test_candidates_are_embedded_once(self, make_resolver):
+        """The same places occur in many texts."""
         text = "Paris is the capital of France"
         resolver = make_resolver()
         resolver.predict([text], [find(text, "Paris")])
@@ -265,10 +275,20 @@ class TestCaches:
         resolver.predict([text], [find(text, "Paris")])
 
         assert len(encoded) == 3
-        assert resolver.transformer.encoded == encoded
+        assert resolver.transformer.encoded == [*encoded, text]
 
-    def test_parsed_texts_are_not_kept(self, make_resolver):
-        """Parsed texts are large, and would accumulate over a corpus."""
+    def test_toponyms_of_a_text_share_their_context(self, make_resolver):
+        """The text is only counted and embedded once within a call."""
+        text = "Paris is the capital of France"
+        resolver = make_resolver()
+
+        resolver.predict([text] * 2, [find(text, "Paris", "France")] * 2)
+
+        assert resolver.transformer.encoded.count(text) == 1
+        assert resolver.tokenizer.tokenize.call_args_list.count(call(text)) == 1
+
+    def test_texts_are_not_kept(self, make_resolver):
+        """They would add up to the size of a corpus."""
         resolver = make_resolver()
         resolver.nlp = Mock(side_effect=resolver.nlp)
 
@@ -276,6 +296,8 @@ class TestCaches:
 
         assert resolver.nlp.call_count == 1
         assert resolver.doc_objects == {}
+        assert resolver.doc_tokens == {}
+        assert resolver.context_embeddings == {}
 
 
 @pytest.mark.unit

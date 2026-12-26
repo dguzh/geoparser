@@ -31,6 +31,11 @@ class TestSpacyRecognizerInitialization:
         assert recognizer.model_name == "en_core_web_sm"
         assert recognizer.entity_types == {"FAC", "GPE", "LOC"}
 
+    def test_parameters_are_given_by_name(self):
+        """Both built-in modules are created in the same way."""
+        with pytest.raises(TypeError, match="positional"):
+            SpacyRecognizer("en_core_web_sm")
+
     @patch("geoparser.modules.recognizers.spacy.spacy.load")
     def test_creates_with_custom_model_name(self, mock_spacy_load):
         """Test that SpacyRecognizer can be created with custom model name."""

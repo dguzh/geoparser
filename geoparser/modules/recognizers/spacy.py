@@ -6,7 +6,7 @@ from typing import List, Sequence, Tuple, Union
 import spacy
 from spacy.training import Example
 
-from geoparser.document import check_texts
+from geoparser.document import check_input, check_texts
 from geoparser.modules.newlines import NormalizedText
 from geoparser.modules.recognizers import Recognizer
 from geoparser.toponym import Toponym
@@ -23,6 +23,7 @@ class SpacyRecognizer(Recognizer):
 
     def __init__(
         self,
+        *,
         model_name: str = "en_core_web_sm",
         entity_types: List[str] = ["FAC", "GPE", "LOC"],
     ):
@@ -137,7 +138,8 @@ class SpacyRecognizer(Recognizer):
         """
         Fine-tune the spaCy model on texts with annotated toponyms.
 
-        Texts without toponyms teach the model what is not a place name.
+        Texts without toponyms teach the model what is not a place name. Afterwards,
+        the recognizer uses the trained model, and ``model_name`` is its path.
 
         Args:
             texts: The texts to train on
@@ -149,12 +151,14 @@ class SpacyRecognizer(Recognizer):
             learning_rate: Learning rate for training (default: 0.001)
 
         Raises:
-            ValueError: If there is nothing to train on
+            ValueError: If there is nothing to train on, or if a toponym does not
+                fit its text
         """
         print("Preparing training data...")
 
         # Prepare training data
-        examples = self._prepare_training_data(check_texts(texts), toponyms)
+        texts, toponyms = check_input(texts, toponyms)
+        examples = self._prepare_training_data(texts, toponyms)
 
         if not examples:
             raise ValueError("No training examples found. Ensure there are texts.")
@@ -189,6 +193,9 @@ class SpacyRecognizer(Recognizer):
         # Save the trained model
         Path(output_path).mkdir(parents=True, exist_ok=True)
         self.nlp.to_disk(output_path)
+
+        # From now on, this is the model the recognizer uses
+        self.model_name = self.config["model_name"] = str(output_path)
 
         print(f"Model fine-tuning completed and saved to: {output_path}")
 

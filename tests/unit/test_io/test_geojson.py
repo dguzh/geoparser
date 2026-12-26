@@ -4,6 +4,7 @@ Unit tests for geoparser/io/geojson.py
 
 import json
 
+import numpy as np
 import pytest
 from shapely.geometry import Point
 
@@ -81,6 +82,24 @@ class TestToGeojson:
 
         assert feature["properties"]["feature.data.area"] is None
         assert feature["properties"]["feature.data.level"] == 1.5
+
+    def test_converts_numbers_from_numpy(self, documents, path):
+        """What is no number for JSON is empty here as well."""
+        metadata = {"score": np.float32(0.5), "other": np.float32("nan")}
+        toponym = Toponym("Bern", 0, 4, metadata)
+
+        (feature,) = export(
+            Document("Bern", [(toponym, Feature("testgaz", "3"))]), path
+        )["features"]
+
+        assert feature["properties"]["toponym.metadata.score"] == 0.5
+        assert feature["properties"]["toponym.metadata.other"] is None
+
+    def test_creates_the_folder(self, documents, tmp_path):
+        """A missing folder is created, as it is for documents."""
+        path = tmp_path / "maps" / "places.geojson"
+
+        assert len(export(documents, path)["features"]) == 3
 
     def test_missing_entry_does_not_prevent_the_export(self, documents, path):
         """It is in the file, without a geometry."""

@@ -182,6 +182,18 @@ class TestSpacyRecognizerIntegration:
         assert output_path.exists()
         # Check that model files were created
         assert len(list(output_path.iterdir())) > 0
+        # The recognizer uses the trained model now, and says so
+        assert real_spacy_recognizer.model_name == str(output_path)
+        assert real_spacy_recognizer.config["model_name"] == str(output_path)
+
+    def test_fit_rejects_toponyms_that_do_not_fit(
+        self, real_spacy_recognizer, tmp_path
+    ):
+        """Positions from another text would teach the wrong names."""
+        with pytest.raises(ValueError, match="does not match the text"):
+            real_spacy_recognizer.fit(
+                ["Berlin is in Germany."], [[Toponym("Paris", 0, 5)]], tmp_path / "m"
+            )
 
     def test_fit_raises_error_with_no_training_data(
         self, real_spacy_recognizer, tmp_path
@@ -275,7 +287,7 @@ class TestSpacyRecognizerIntegration:
         self, real_spacy_recognizer, tmp_path
     ):
         """Test that texts without a list of toponyms are not silently left out."""
-        with pytest.raises(ValueError, match="shorter"):
+        with pytest.raises(ValueError, match="got 1 for 2 texts"):
             real_spacy_recognizer.fit(
                 ["Berlin is a city.", "Paris, too."],
                 [[Toponym("Berlin", 0, 6)]],

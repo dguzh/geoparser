@@ -85,11 +85,11 @@ A recognizer learns nothing from features. If you only have texts with annotated
        output_path="models/recognizer",
    )
 
-Unlike in a document, the positions are not checked against the text here, so make sure that ``text[start:end]`` is the name.
+As in a document, the positions are checked against the text.
 
 The training parameters control how the model learns. The ``epochs`` parameter determines how many times the training iterates over the texts. More epochs can improve performance but may lead to overfitting if you have limited training data. The ``batch_size`` controls how many examples are processed together during each training step. Larger batches provide more stable gradients but require more memory. The ``dropout`` rate adds regularization by randomly dropping neural network connections during training, which helps prevent overfitting. The ``learning_rate`` determines how quickly the model adjusts its parameters during training.
 
-To use the trained model, give its path instead of a model name:
+The recognizer you trained uses the new model from now on. To use it in another session, give its path instead of a model name:
 
 .. code-block:: python
 
@@ -123,7 +123,7 @@ Every toponym needs a feature of the gazetteer the resolver uses. Those marked w
 
 The training parameters differ slightly from the recognizer. Transformer models typically require fewer epochs — often a single epoch is sufficient for fine-tuning. The ``learning_rate`` is usually set quite low (2e-5 is a common default) to avoid destroying the knowledge the model already has. The ``warmup_ratio`` controls how gradually the learning rate increases from zero at the start of training, which helps stabilize the training process.
 
-The trained model is used in the same way:
+The trained model is used in the same way. To load it in another session:
 
 .. code-block:: python
 

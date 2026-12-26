@@ -11,7 +11,7 @@ from sentence_transformers.sentence_transformer.training_args import (
 )
 from transformers import AutoTokenizer, logging
 
-from geoparser.document import check_texts
+from geoparser.document import check_input
 from geoparser.gazetteer import Feature, Gazetteer
 from geoparser.modules.newlines import NormalizedText
 from geoparser.modules.resolvers import Resolver
@@ -63,6 +63,7 @@ class SentenceTransformerResolver(Resolver):
     )
     def __init__(
         self,
+        *,
         model_name: str = "dguzh/geo-all-MiniLM-L6-v2",
         gazetteer: Optional[Gazetteer] = None,
         min_similarity: float = 0.6,
@@ -200,8 +201,12 @@ class SentenceTransformerResolver(Resolver):
         Returns:
             One feature per toponym, with the similarity in the metadata as ``similarity``.
             A feature with the identifier None if no candidate was similar enough.
+
+        Raises:
+            TypeError: If something else than texts and toponyms is passed
+            ValueError: If a toponym does not fit its text
         """
-        texts = check_texts(texts)
+        texts, toponyms = check_input(texts, toponyms)
         if not texts:
             return []
 
@@ -255,8 +260,7 @@ class SentenceTransformerResolver(Resolver):
             ):
                 break
 
-        # Parsed texts are large and only help while a text is being processed
-        self.doc_objects.clear()
+        self._forget_texts()
 
         # For what is still unresolved, predict that the gazetteer has no entry
         return [
@@ -266,6 +270,17 @@ class SentenceTransformerResolver(Resolver):
             ]
             for text_results in results
         ]
+
+    def _forget_texts(self) -> None:
+        """
+        Clear what is only of use while a text is being processed.
+
+        It would otherwise add up to the size of a corpus. The embeddings of
+        candidates are kept, because the same places occur in many texts.
+        """
+        self.doc_tokens.clear()
+        self.doc_objects.clear()
+        self.context_embeddings.clear()
 
     def _normalize(
         self,
@@ -666,6 +681,7 @@ class SentenceTransformerResolver(Resolver):
 
         The candidates the gazetteer has for a toponym become positive and negative
         examples for a contrastive loss. Toponyms with an absent feature are skipped.
+        Afterwards, the resolver uses the trained model, and ``model_name`` is its path.
 
         Args:
             texts: The texts to train on
@@ -679,15 +695,14 @@ class SentenceTransformerResolver(Resolver):
             save_strategy: When to save the model during training (default: "epoch")
 
         Raises:
-            ValueError: If there is nothing to train on, or if a feature belongs to another
-                gazetteer than the resolver's
+            ValueError: If there is nothing to train on, if a toponym does not fit its
+                text, or if a feature belongs to another gazetteer than the resolver's
         """
         print("Preparing training data...")
 
         # Step 1: Gather training data from resolved toponyms
-        training_data = self._prepare_training_data(
-            check_texts(texts), toponyms, features
-        )
+        texts, toponyms = check_input(texts, toponyms)
+        training_data = self._prepare_training_data(texts, toponyms, features)
 
         if not training_data["sentence1"] or len(training_data["sentence1"]) == 0:
             raise ValueError(
@@ -734,8 +749,9 @@ class SentenceTransformerResolver(Resolver):
         # Step 7: Save the final model
         self.transformer.save_pretrained(str(output_path))
 
-        # Embeddings from before the training no longer match the model
-        self.context_embeddings.clear()
+        # From now on, this is the model the resolver uses. Embeddings from before the
+        # training no longer match it.
+        self.model_name = self.config["model_name"] = str(output_path)
         self.candidate_embeddings.clear()
 
         print(f"Model fine-tuning completed and saved to: {output_path}")
@@ -790,7 +806,7 @@ class SentenceTransformerResolver(Resolver):
                     sentence2_texts.append(self._generate_description(candidate))
                     labels.append(1 if candidate == feature else 0)
 
-        self.doc_objects.clear()
+        self._forget_texts()
 
         return {
             "sentence1": sentence1_texts,
