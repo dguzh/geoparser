@@ -38,6 +38,7 @@ extensions = [
 
 intersphinx_mapping = {
     "python": ("https://docs.python.org/3", None),
+    "pandas": ("https://pandas.pydata.org/docs", None),
     "shapely": ("https://shapely.readthedocs.io/en/stable", None),
 }
 

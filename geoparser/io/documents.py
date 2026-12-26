@@ -1,0 +1,127 @@
+"""
+Saving and loading of documents.
+
+Documents are stored as JSON lines: one document per line, as
+``Document.to_dict()`` represents it. Such a file can be written one document at
+a time and appended to, which lets a long run be saved along the way and
+continued after an interruption.
+"""
+
+import json
+import os
+import typing as t
+from itertools import chain, islice
+from pathlib import Path
+
+from geoparser.document import Document
+
+PathLike = t.Union[str, "os.PathLike[str]"]
+Documents = t.Union[Document, t.Iterable[Document]]
+
+
+def save_documents(
+    documents: Documents, path: PathLike, *, append: bool = False
+) -> None:
+    """
+    Save documents to a file, from which ``load_documents()`` restores them.
+
+    Each document is written as soon as it is available, so when the documents
+    come from ``Geoparser.pipe()``, an interrupted run keeps what was finished.
+
+    Args:
+        documents: One or more documents
+        path: Path of the file, ending in ``.jsonl``
+        append: If False, an existing file is replaced. If True, the documents
+            are added to it.
+
+    Raises:
+        TypeError: If something else than documents is passed
+        ValueError: If the path does not end in ``.jsonl``
+    """
+    path = Path(path)
+    if path.suffix.lower() != ".jsonl":
+        raise ValueError(
+            "Documents are saved as JSON lines, so the name of the file has to end in "
+            f".jsonl, got '{path.name}'. Use to_dataframe() to create a table and "
+            "to_geojson() to create a map."
+        )
+
+    # Whatever fails before there is a first document leaves the file as it is
+    remaining = each_document(documents)
+    first = list(islice(remaining, 1))
+    with open(
+        path, "a" if append else "w", encoding="utf-8", newline="\n", buffering=1
+    ) as file:
+        if not _ends_with_newline(path):
+            file.write("\n")
+        for document in chain(first, remaining):
+            line = json.dumps(document.to_dict(), ensure_ascii=False, allow_nan=False)
+            file.write(line + "\n")
+
+
+def load_documents(path: PathLike) -> t.List[Document]:
+    """
+    Load the documents from a file that ``save_documents()`` wrote.
+
+    Args:
+        path: Path of the file
+
+    Returns:
+        The documents, in the order of the file
+
+    Raises:
+        ValueError: If a line is not a document
+    """
+    documents = []
+    with open(path, "rb") as file:
+        for number, line in enumerate(file, start=1):
+            if line.strip():
+                documents.append(_parse_line(line, number, path))
+    return documents
+
+
+def each_document(documents: Documents) -> t.Iterator[Document]:
+    """
+    Go through documents, of which there may be only one.
+
+    Args:
+        documents: One or more documents
+
+    Yields:
+        The documents
+
+    Raises:
+        TypeError: If something else than documents is passed
+    """
+    if isinstance(documents, Document):
+        documents = [documents]
+    for document in documents:
+        if not isinstance(document, Document):
+            raise TypeError(f"Expected documents, got {type(document).__name__}")
+        yield document
+
+
+def _parse_line(line: bytes, number: int, path: PathLike) -> Document:
+    """Create the document that a line of a file holds."""
+    try:
+        data = json.loads(line)
+    except ValueError as error:
+        raise ValueError(
+            f"Line {number} of {path} is not valid JSON. If saving was interrupted, "
+            "the line is incomplete and can be deleted."
+        ) from error
+    try:
+        return Document.from_dict(data)
+    except (KeyError, TypeError, ValueError) as error:
+        raise ValueError(
+            f"Line {number} of {path} is not a document: {error!r}"
+        ) from error
+
+
+def _ends_with_newline(path: Path) -> bool:
+    """Tell whether the last line of a file is terminated, if there is one."""
+    if path.stat().st_size == 0:
+        return True
+    with open(path, "rb") as file:
+        file.seek(-1, os.SEEK_END)
+        return file.read() == b"\n"

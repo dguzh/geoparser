@@ -89,6 +89,7 @@ The Irchel Geoparser is released under the `MIT License <https://github.com/dguz
 
    guides/results
    guides/saving
+   guides/large-corpora
    guides/modules
    guides/gazetteers
    guides/custom-gazetteers

@@ -98,9 +98,9 @@ Using the Annotations
    gold = read_annotations("annotations.json")
 
    for document in gold:
-       print(f"{len(document.toponyms)} annotated toponyms")
+       print(f"{len(document.annotations)} annotations")
 
-These are the same kind of document a ``Geoparser`` returns, so everything that works on results works on annotations: go through them, save them, export them as a table. Once saved with ``write_jsonl()``, they are read back with ``read_jsonl()`` like any other documents; ``read_annotations()`` is only for the annotator's own format, shown above. They can train a module, as in :doc:`training`, or serve as the gold standard for :doc:`evaluation`.
+These are the same kind of document a ``Geoparser`` returns, so everything that works on results works on annotations: go through them, save them, export them as a table. Once saved with ``save_documents()``, they are loaded with ``load_documents()`` like any other documents; ``read_annotations()`` is only for the annotator's own format, shown above. They can train a module, as in :doc:`training`, or serve as the gold standard for :doc:`evaluation`.
 
 A toponym with no suitable location gets a feature without an identifier. So does one that was not annotated, because a document has no way of saying "not yet". Since the two mean different things to an evaluation, ``read_annotations()`` warns you if there are any of the latter. If you only want to train or evaluate a recognizer, you can ignore the warning.
 

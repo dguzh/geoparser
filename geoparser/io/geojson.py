@@ -2,52 +2,73 @@
 Export of documents for maps.
 """
 
+import json
+import math
 import typing as t
 
 from shapely import force_2d
 from shapely.geometry import mapping
 
-from geoparser.document import Document
+from geoparser.gazetteer.feature import EntryNotFoundError, Feature
 from geoparser.gazetteer.projection import to_wgs84
-from geoparser.io.records import create_record
+from geoparser.io.dataframe import create_rows
+from geoparser.io.documents import Documents, PathLike
 
 
-def to_geojson(documents: t.Iterable[Document]) -> t.Dict[str, t.Any]:
+def to_geojson(documents: Documents, path: PathLike) -> None:
     """
-    Convert documents to a GeoJSON feature collection.
+    Write the resolved toponyms of documents to a GeoJSON file.
 
     There is one GeoJSON feature per resolved toponym, so a place that is
     mentioned several times occurs several times. Its properties are the columns
-    of ``to_records()``. Coordinates are longitude and latitude in WGS84, as
+    of ``to_dataframe()``. Coordinates are longitude and latitude in WGS84, as
     GeoJSON requires, whatever the coordinate reference system of the gazetteer.
     The geometry is null if the gazetteer records none.
 
     Args:
-        documents: The documents
+        documents: One or more documents
+        path: Path of the file, conventionally ending in ``.geojson``. An
+            existing file is replaced.
 
-    Returns:
-        Dictionary that can be written with ``json.dump()``
+    Warns:
+        UserWarning: If the installed gazetteer does not have an entry that the
+            documents refer to. What it would record is left out.
 
     Raises:
-        TypeError: If a single document is passed instead of several
+        TypeError: If something else than documents is passed
+        ValueError: If a gazetteer the documents refer to is not installed
     """
-    return {
+    collection = {
         "type": "FeatureCollection",
         "features": [
             {
                 "type": "Feature",
                 "geometry": _convert_geometry(feature),
-                "properties": create_record(index, toponym, feature),
+                "properties": {key: _convert_value(row[key]) for key in row},
             }
-            for index, document in enumerate(documents)
-            for toponym, feature in document.annotations
+            for feature, row in create_rows(documents)
             if feature
         ],
     }
+    # Converted before the file is opened, so that an error leaves it as it is
+    content = json.dumps(collection, ensure_ascii=False, allow_nan=False)
+    with open(path, "w", encoding="utf-8", newline="\n") as file:
+        file.write(content + "\n")
 
 
-def _convert_geometry(feature) -> t.Optional[t.Dict[str, t.Any]]:
+def _convert_geometry(feature: Feature) -> t.Optional[t.Dict[str, t.Any]]:
     """Convert the geometry of a feature to GeoJSON."""
-    if feature.geometry is None:
+    try:
+        geometry = feature.geometry
+    except EntryNotFoundError:
         return None
-    return mapping(to_wgs84(force_2d(feature.geometry), feature.crs))
+    if geometry is None:
+        return None
+    return mapping(to_wgs84(force_2d(geometry), feature.crs))
+
+
+def _convert_value(value: t.Any) -> t.Any:
+    """Replace the numbers a gazetteer may hold but JSON does not have."""
+    if isinstance(value, float) and not math.isfinite(value):
+        return None
+    return value

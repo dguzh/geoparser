@@ -54,7 +54,7 @@ class Geoparser:
 
     @removed_argument(
         "save",
-        "Save the documents with geoparser.io.write_jsonl(documents, path).",
+        "Save the documents with geoparser.io.save_documents(documents, path).",
     )
     def parse(
         self, texts: Union[str, Sequence[str]]

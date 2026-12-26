@@ -19,6 +19,10 @@ if t.TYPE_CHECKING:
     from geoparser.gazetteer.artifact import GazetteerArtifact
 
 
+class EntryNotFoundError(ValueError):
+    """The installed gazetteer has no entry with the identifier of a feature."""
+
+
 class FeatureRow(t.NamedTuple):
     """The row of a feature in a gazetteer artifact."""
 
@@ -213,16 +217,17 @@ class Feature:
         Return the feature's row, reading it from the gazetteer if needed.
 
         Raises:
-            ValueError: If the gazetteer is not installed or has no entry with
-                this identifier
+            EntryNotFoundError: If the gazetteer has no entry with this identifier
+            ValueError: If the gazetteer is not installed
         """
         if self._row is None:
             row = self._open().find_row(self._identifier)
             if row is None:
-                raise ValueError(
+                raise EntryNotFoundError(
                     f"The installed gazetteer '{self._gazetteer}' has no entry with "
                     f"identifier '{self._identifier}'. The identifier may be wrong, or "
-                    "the gazetteer may have been rebuilt since the feature was saved."
+                    "the installed gazetteer may be older or newer than the one the "
+                    "feature was taken from."
                 )
             self._row = row
         return self._row

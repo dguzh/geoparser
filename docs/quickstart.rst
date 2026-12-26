@@ -29,7 +29,7 @@ The first time you run this it downloads the models the two modules need, printi
 Parsing a Text
 --------------
 
-Give ``parse()`` a text and it returns a **document**: the text, the place names found in it, and the places they refer to.
+Give ``parse()`` a text and it returns a **document**: the text and its **annotations**, one for each place name that was found.
 
 .. code-block:: python
 
@@ -41,39 +41,24 @@ Give ``parse()`` a text and it returns a **document**: the text, the place names
    )
 
    document = geoparser.parse(text)
-   print(f"{len(document.toponyms)} toponyms found")
+   print(f"{len(document.annotations)} place names found")
 
 .. code-block:: text
 
-   4 toponyms found
+   4 place names found
 
 A paragraph rather than a sentence, deliberately. The resolver decides between places of the same name by reading the words around them, so it works markedly better on a few sentences of connected prose than on a lone short sentence — see :ref:`quickstart-context`.
 
 Reading the Results
 -------------------
 
-Each toponym knows what it says and where it sits in the text:
-
-.. code-block:: python
-
-   for toponym in document.toponyms:
-       print(f"{toponym.text!r} at characters {toponym.start}-{toponym.end}")
-
-.. code-block:: text
-
-   'England' at characters 43-50
-   'Manchester' at characters 95-105
-   'Leeds' at characters 110-115
-   'Sheffield' at characters 181-190
-
-The offsets index into ``document.text``, so ``document.text[toponym.start:toponym.end]`` is the toponym itself, and a wider slice gives you the text around it.
-
-The geographic information is in the **features**. The document's ``annotations`` give you each toponym together with the feature it refers to:
+Each annotation has two parts: a **toponym**, which is the name as it stands in the text, and a **feature**, which is the place it refers to. A loop gives you both:
 
 .. code-block:: python
 
    for toponym, feature in document.annotations:
        print(f"{toponym.text}:")
+       print(f"  Characters:  {toponym.start}-{toponym.end}")
        print(f"  Name:        {feature.data.get('name')}")
        print(f"  Type:        {feature.data.get('feature_name')}")
        print(f"  Coordinates: {feature.data.get('latitude')}, {feature.data.get('longitude')}")
@@ -81,23 +66,29 @@ The geographic information is in the **features**. The document's ``annotations`
 .. code-block:: text
 
    England:
+     Characters:  43-50
      Name:        England
      Type:        first-order administrative division
      Coordinates: 52.16045, -0.70312
    Manchester:
+     Characters:  95-105
      Name:        Manchester
      Type:        seat of a second-order administrative division
      Coordinates: 53.48095, -2.23743
    Leeds:
+     Characters:  110-115
      Name:        Leeds
      Type:        seat of a second-order administrative division
      Coordinates: 53.79648, -1.54785
    Sheffield:
+     Characters:  181-190
      Name:        Sheffield
      Type:        seat of a second-order administrative division
      Coordinates: 53.38297, -1.4659
 
-A feature is one entry in the gazetteer. Its ``data`` is a dictionary of whatever that gazetteer records, which varies between gazetteers and even between sources inside one gazetteer — so read it with ``.get()`` rather than ``data["name"]``. :doc:`guides/results` goes through all three objects and their attributes in full.
+A toponym knows where it sits in the text. ``start`` and ``end`` index into ``document.text``, so ``document.text[toponym.start:toponym.end]`` is the name itself, and a wider slice gives you the text around it.
+
+A feature is one entry in the gazetteer. Its ``data`` is a dictionary of whatever that gazetteer records, which varies between gazetteers and even between sources inside one gazetteer — so read it with ``.get()`` rather than ``data["name"]``. :doc:`guides/results` goes through all of these objects and their attributes in full.
 
 Note that the gazetteer's name for a place need not be the name in the text. Ask the same pipeline about Germany and the feature is called ``Federal Republic of Germany``. If you want to group or count places, use ``feature.identifier`` — the gazetteer's stable id for that place, ``2643123`` for Manchester — because names are ambiguous and identifiers are not.
 
@@ -105,7 +96,8 @@ A feature also carries a ``geometry``, a Shapely object you can map or measure:
 
 .. code-block:: python
 
-   point = document.features[1].geometry
+   toponym, feature = document.annotations[1]
+   point = feature.geometry
    print(point, point.x, point.y)
 
 .. code-block:: text
@@ -141,7 +133,7 @@ The code above works only because every name resolved and every attribute was pr
    Atlantic: Atlantic Ocean
    Antarctica: Antarctica
 
-Every toponym has a feature, but it can be one without an entry, which says that the gazetteer does not contain the place. Such a feature counts as false, so ``if not feature`` is the check.
+Every toponym has a feature, even if the gazetteer does not contain the place. The feature then says that there is no entry. In an ``if``, such a feature behaves like an empty list, so ``if not feature`` is the check.
 
 Like every answer of a resolver, this is a prediction, and it can be wrong. For South Georgia it is: GeoNames does contain the island, but its similarity to the context stayed just below the resolver's threshold. :ref:`quickstart-customizing` shows how to lower it.
 
@@ -202,7 +194,7 @@ The result mirrors the input: pass a string and you get one document, pass a lis
    for text, document in zip(texts, documents):
        ...
 
-For a corpus too large to hold in memory, ``pipe()`` does the same one batch at a time — see :doc:`guides/saving`.
+For a corpus too large to hold in memory, ``pipe()`` does the same one batch at a time — see :doc:`guides/large-corpora`.
 
 .. _quickstart-context:
 
@@ -279,14 +271,25 @@ Two parameters have the largest effect on how much gets recognized and resolved:
 Keeping the Results
 -------------------
 
-Nothing is stored unless you store it. To keep documents, write them to a file, and read them back whenever you need them:
+``parse()`` returns documents, but does not save them. To keep them, save them to a file, and load them whenever you need them:
 
 .. code-block:: python
 
-   from geoparser import io
+   from geoparser.io import load_documents, save_documents
 
-   io.write_jsonl(documents, "results.jsonl", description=geoparser.describe())
+   save_documents(documents, "results.jsonl")
 
-   documents = io.read_jsonl("results.jsonl")
+   documents = load_documents("results.jsonl")
 
-The description records which modules, models and gazetteer produced the results, so that you can still tell a year from now. :doc:`guides/saving` covers this in full, along with exporting results as a table or a map.
+To work with the results in other programs, turn them into a table or a map:
+
+.. code-block:: python
+
+   from geoparser.io import to_dataframe, to_geojson
+
+   frame = to_dataframe(documents)
+   frame.to_csv("toponyms.csv", index=False)
+
+   to_geojson(documents, "places.geojson")
+
+:doc:`guides/saving` covers all of this in full.

@@ -1,18 +1,19 @@
 Input and Output
 ================
 
-Functions for saving and exporting documents, in ``geoparser.io``. How to use them is
-described in :doc:`../guides/saving`.
+Functions for saving, loading and exporting documents, in ``geoparser.io``. How to use
+them is described in :doc:`../guides/saving`.
 
-Files
------
+Your Own Files
+--------------
 
-.. automodule:: geoparser.io.jsonl
-   :members:
+.. autofunction:: geoparser.io.save_documents
 
-Exports
--------
+.. autofunction:: geoparser.io.load_documents
 
-.. autofunction:: geoparser.io.records.to_records
+Other Tools
+-----------
 
-.. autofunction:: geoparser.io.geojson.to_geojson
+.. autofunction:: geoparser.io.to_dataframe
+
+.. autofunction:: geoparser.io.to_geojson

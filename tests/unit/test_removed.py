@@ -44,7 +44,7 @@ class TestRemoved:
         geoparser = Geoparser(Mock(), Mock())
 
         with pytest.raises(
-            TypeError, match=f"'save' was removed .*write_jsonl.*{PAGE}"
+            TypeError, match=f"'save' was removed .*save_documents.*{PAGE}"
         ):
             geoparser.parse("Paris", save=True)
 

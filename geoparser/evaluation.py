@@ -148,7 +148,7 @@ def evaluate_resolution(
         TypeError: If something else than features is passed
         ValueError: If gold and predicted features do not refer to the same
             toponyms, or if a gazetteer needed for the distances is not
-            installed
+            installed or does not have one of the entries
     """
     _check_shape(gold, predicted, Feature)
     for index, (gold_features, predicted_features) in enumerate(zip(gold, predicted)):

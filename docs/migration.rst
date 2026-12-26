@@ -21,7 +21,7 @@ What Stays the Same
 Reading Results
 ---------------
 
-Instead of a ``location`` on each toponym, a document now has ``annotations``, which give you each toponym together with the feature it refers to. An unresolved toponym has a feature that counts as false, instead of ``None``.
+Instead of a ``location`` on each toponym, a document now has ``annotations``, which give you each toponym together with the feature it refers to. An unresolved toponym has a feature as well, one that says there is no entry, instead of ``None``.
 
 .. code-block:: python
 
@@ -84,10 +84,10 @@ Results are saved to a file instead of the database. :doc:`guides/saving` descri
    documents = geoparser.parse(texts, save=True)
 
    # Now
-   from geoparser import io
+   from geoparser.io import save_documents
 
    documents = geoparser.parse(texts)
-   io.write_jsonl(documents, "results.jsonl")
+   save_documents(documents, "results.jsonl")
 
 Projects
 --------
@@ -105,13 +105,13 @@ Lists of documents and files take the place of ``Project``:
    * - ``run_recognizer()`` and ``run_resolver()``
      - ``geoparser.parse(texts)``
    * - ``get_documents()``
-     - What ``parse()`` returns, or ``io.read_jsonl(path)``
+     - What ``parse()`` returns, or ``load_documents(path)``
    * - Tags
      - One list of documents, or one file, for each pipeline
    * - Document ids
      - The position in the list
    * - Skipping what was already processed
-     - Appending to a file, see :doc:`guides/saving`
+     - Appending to a file, see :doc:`guides/large-corpora`
    * - ``delete()``
      - Deleting the file
 

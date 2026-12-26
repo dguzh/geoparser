@@ -238,26 +238,26 @@ class Geoparser:
 
 ## I/O
 
-`geoparser/io/`. Functions over lists of documents.
+`geoparser/io/`. Four functions, named after what they are for. Each accepts one document or several.
 
-| Kind | Functions | Direction | Lossless |
-|---|---|---|---|
-| Native format, JSONL | `read_jsonl`, `iter_jsonl`, `write_jsonl` | both | yes |
-| Exports for other tools | `to_records`, `to_geojson` | out only | no |
-
-`read_` and `write_` functions touch a file. `to_` functions return a Python structure that the user hands to another library.
+| For | Functions | Lossless |
+|---|---|---|
+| Your own files | `save_documents`, `load_documents` | yes |
+| Other tools | `to_dataframe`, `to_geojson` | no |
 
 ```python
-read_jsonl(path) -> list[Document]
-iter_jsonl(path) -> Iterator[Document]
-write_jsonl(documents, path, *, append=False, description=None) -> None
-read_description(path) -> dict | None
+save_documents(documents, path, *, append=False) -> None
+load_documents(path) -> list[Document]
 
-to_records(documents) -> list[dict]         # one row per toponym: DataFrame, CSV, Parquet
-to_geojson(documents) -> dict               # one GeoJSON feature per resolved toponym: QGIS, GeoPandas, web maps
+to_dataframe(documents) -> pandas.DataFrame    # one row per toponym
+to_geojson(documents, path) -> None            # one GeoJSON feature per resolved toponym: QGIS, GeoPandas, web maps
 ```
 
-GeoJSON requires WGS84 coordinates, so `to_geojson` converts geometries from the gazetteer's `crs` where it differs, and leaves out elevations.
+- **`save_documents` writes each document as it arrives,** so it can be combined with `pipe`, and an interrupted run keeps what was finished. It replaces an existing file unless told to append. A failure before the first document leaves an existing file as it is.
+- **The name of a results file ends in `.jsonl`.** Another ending is an error that points to the exports. Otherwise a file called `results.csv` would hold JSON.
+- **`to_dataframe` returns a pandas DataFrame** because that is what users of tabular data in Python know. Its methods cover CSV and other formats, so the library needs no functions for them. pandas was already installed through `datasets` and is now a dependency of its own.
+- **`to_geojson` writes a file** because a map program opens one. GeoJSON requires WGS84 coordinates, so geometries are converted from the gazetteer's `crs` where it differs, and elevations are left out.
+- **An entry the installed gazetteer does not have does not prevent an export.** Documents can come from someone with an older or newer version of the gazetteer. What it would record is left empty, and one warning says how many toponyms are affected. Accessing such a feature directly raises an error, because there the identifier may as well be wrong.
 
 Both exports name a value after where it comes from in a document: `toponym.text`, `feature.identifier`, `feature.data.name`, `feature.metadata.similarity`. This keeps apart what the gazetteer calls an attribute, what a module calls a score and what the library provides, whatever names a gazetteer or module chooses. The column `document` is the position of the document in the input. The properties of a GeoJSON feature are the columns of its row in the table.
 
@@ -279,7 +279,7 @@ An annotation is information attached to a passage of text, whether by a module 
 
 ### The description of a run
 
-A results file holds toponyms and features but not which recognizer, model and gazetteer produced them. `write_jsonl(..., description=geoparser.describe())` writes that dictionary to a sidecar next to the file (`results.jsonl` gets `results.meta.json`), so the two are created together. `read_description` reads it back. When appending, a description that differs from the existing sidecar is an error that names the differences. So is appending with a description to a file that has none. Replacing a file also replaces or removes its sidecar.
+A results file holds toponyms and features but not which recognizer, model and gazetteer produced them. `Geoparser.describe()` returns that as a dictionary, which the user can save next to the results with `json.dump`. The library does not manage a second file.
 
 ### The annotator
 
@@ -346,7 +346,7 @@ geoparser/
     evaluation.py      evaluate_recognition, evaluate_resolution
     modules/           Module, Recognizer, Resolver, built-in modules
     gazetteer/         Gazetteer, Feature, artifact, build
-    io/                jsonl, records, geojson
+    io/                documents, dataframe, geojson
     annotator/         adapted to the new recognizer, plus read_annotations
     cli/               unchanged
     removed.py         errors for what was removed, see Migration
@@ -396,15 +396,11 @@ for article, document in zip(articles, documents):
 
 ### Saving
 
-The documents on their own, with the description of the run beside them:
-
 ```python
-from geoparser import io
+from geoparser.io import load_documents, save_documents
 
-io.write_jsonl(documents, "results.jsonl", description=geoparser.describe())
-
-documents = io.read_jsonl("results.jsonl")
-description = io.read_description("results.jsonl")
+save_documents(documents, "results.jsonl")
+documents = load_documents("results.jsonl")
 ```
 
 Or inside your own records:
@@ -412,22 +408,21 @@ Or inside your own records:
 ```python
 import json
 
-with open("articles.jsonl", "w") as f:
-    for article, document in zip(articles, documents):
-        f.write(json.dumps({"id": article["id"], "year": article["year"], "geoparsing": document.to_dict()}) + "\n")
+for article, document in zip(articles, documents):
+    article["geoparsing"] = document.to_dict()
+
+with open("articles.json", "w") as f:
+    json.dump(articles, f)
 ```
 
 ### A large corpus, with resume
 
 ```python
-from itertools import islice
-from pathlib import Path
+save_documents(geoparser.pipe(texts), "results.jsonl")
 
-path = Path("results.jsonl")
-done = sum(1 for _ in io.iter_jsonl(path)) if path.exists() else 0
-
-for document in geoparser.pipe(islice(texts(), done, None), batch_size=64):
-    io.write_jsonl([document], path, append=True, description=geoparser.describe())
+# After an interruption
+done = load_documents("results.jsonl")
+save_documents(geoparser.pipe(texts[len(done):]), "results.jsonl", append=True)
 ```
 
 ### Running the stages separately
@@ -561,11 +556,10 @@ class PopulationResolver(Resolver):
 ### Exporting
 
 ```python
-import json
-import pandas as pd
+from geoparser.io import to_dataframe, to_geojson
 
-frame = pd.DataFrame(io.to_records(documents))
-json.dump(io.to_geojson(documents), open("places.geojson", "w"))
+frame = to_dataframe(documents)
+to_geojson(documents, "places.geojson")
 ```
 
 ## Migration
@@ -581,7 +575,7 @@ Building a `Geoparser`, calling `parse` on one text or several, reading a featur
 | `from geoparser import Project` | the migration page |
 | `toponym.location` | `document.annotations` |
 | `SentenceTransformerResolver(gazetteer_name=...)` | `gazetteer=Gazetteer(...)` |
-| `parse(..., save=True)` | `io.write_jsonl` |
+| `parse(..., save=True)` | `save_documents` |
 | `Geoparser(..., resolver=None)`, `recognizer=None` | calling the module directly |
 
 These raise and do nothing else. They live in `geoparser/removed.py` and can be deleted in a later release.
@@ -613,7 +607,11 @@ These raise and do nothing else. They live in `geoparser/removed.py` and can be 
 - **Two parallel lists of toponyms and features,** in the file and in `Document`. Modules and evaluation need them separately, but that only requires access to both, which derived attributes give. As the stored form, parallel lists are hard to read and write by hand, and an edit to only one of them shifts every feature after it. Rejected in favour of annotations, in both places.
 - **The feature inside the toponym in the file.** It suggests a `toponym.feature` that does not exist. Rejected.
 - **Documents with only one of the two stages.** Toponyms that have not been resolved would make a missing feature ambiguous between "not found" and "not tried". A recognizer is trained and evaluated without documents. Features of a text as a whole, without a toponym, belong to a different task. Rejected for now; the file format could later allow annotations with only one part without invalidating existing files.
-- **A single JSON file with the run's description at the top.** Self-contained, but it cannot be appended to or read lazily, and appending is what makes a long run resumable. Rejected in favour of JSONL with a sidecar.
+- **A single JSON file with the run's description at the top.** Self-contained, but it cannot be appended to or read lazily, and appending is what makes a long run resumable. Rejected in favour of JSONL.
+- **A second file with the run's description next to the results** (`results.meta.json`), written and checked by the library. It was implemented first. It protected a continued run against a changed configuration, but it needed two more arguments, another function and a rule for naming the file, and most of the code for saving. Rejected; `describe()` and `json.dump` do the same in two lines.
+- **Functions named after formats** (`write_jsonl`, `to_records`). Also implemented first. A beginner wants to save results, not to write JSON lines, and each function worked differently: one wrote a file, one returned a list for pandas, one a dictionary to be written by hand. Rejected in favour of names for the task.
+- **A results object with methods** such as `results.save()` in place of a list of documents. Easy to discover, but filtering the results or writing documents by hand gives a list without these methods. Rejected.
+- **One `save` function that chooses the format by the ending of the file.** Only one of the formats could be loaded again. Rejected.
 - **Evaluation on documents only.** It forces building documents by hand to evaluate one stage. Rejected; there is a function per stage.
 - **An end-to-end evaluation function.** Scoring resolution on the toponyms a recognizer happened to find gives numbers that depend on the recognizer and cannot be compared between pipelines. A single pipeline F1 avoids that, but it is left out until there is a need for it. See "No end-to-end score".
 - **Mean and median error distance.** Common in the literature, but there is no distance for a toponym that was not resolved, so they cover only a part of the toponyms. Assigning those the largest possible distance would let it dominate the mean and reward guessing. They also say little where gold standard and resolver share a gazetteer: a correct answer is exactly 0 km off, so the median is 0 as soon as more than half of the answers are correct. Rejected; the accuracy can be computed for several distances instead.
@@ -626,7 +624,7 @@ These raise and do nothing else. They live in `geoparser/removed.py` and can be 
 - **A forgotten check on an absent feature fails quietly.** Its `geometry` is `None` and its `data` is empty, so a mistake surfaces later than it would with `None`.
 - **`Feature` can mean "no feature".** The name is strained in that one case.
 - **Documents saved on their own carry no identifier.** Lines in a results file correspond to the input by position only.
-- **The sidecar can be separated from its results file.**
+- **A results file does not say what produced it.** Continuing a run with other settings mixes results without a warning.
 - **There is no single score for a pipeline on raw text.** Published end-to-end figures cannot be reproduced with the library alone. The two stage scores do not multiply into one either, because a resolver's accuracy on gold toponyms can differ from its accuracy on the toponyms a recognizer finds.
 - **A toponym that was not annotated with a location cannot be told from one without an entry** once the annotator's export has been read. `read_annotations` warns about it.
 
