@@ -38,7 +38,7 @@ Give it a sentence, a document, or a corpus, and it returns the place names it f
 
 Each name here has been tied to one specific entry in GeoNames, so besides the name and coordinates printed above you also have a stable identifier for the place, what kind of place it is, the administrative units it belongs to, and a geometry you can map, measure, or export.
 
-Start with :doc:`installation`, then parse your first text in the :doc:`quickstart`. The :doc:`demo` maps every place mentioned in Jules Verne's *Around the World in Eighty Days*.
+Start with :doc:`installation`, then parse your first text in the :doc:`quickstart`. The :doc:`demo` maps the places it finds in Jules Verne's *Around the World in Eighty Days*.
 
 What It Does
 ------------
