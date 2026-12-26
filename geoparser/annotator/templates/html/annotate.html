@@ -10,7 +10,7 @@
     <!-- For Candidate Mapping -->
     <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
     <!-- Custom CSS -->
-    <link rel="stylesheet" type="text/css" href="{{url_for('static', path='/annotate.css')}}">
+    <link rel="stylesheet" type="text/css" href="{{url_for('static', path='/annotate.css')}}?v={{static_version}}">
 </head>
 <body>
 
@@ -249,7 +249,7 @@
 
 <!-- Custom JS -->
 <script>{% include 'js/url_base.js' %}</script>
-<script src="{{url_for('static', path='/annotate.js')}}"></script>
+<script src="{{url_for('static', path='/annotate.js')}}?v={{static_version}}"></script>
 
 </body>
 </html>

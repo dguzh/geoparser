@@ -79,6 +79,14 @@ app.add_exception_handler(ToponymOverlapException, toponym_overlap_exception_han
 templates = Jinja2Templates(
     directory=os.path.join(os.path.dirname(__file__), "templates")
 )
+# Part of the address of scripts and styles. Browsers keep these files for weeks, and
+# would go on using the old ones after an update if the address stayed the same.
+templates.env.globals["static_version"] = int(
+    max(
+        entry.stat().st_mtime
+        for entry in os.scandir(os.path.join(os.path.dirname(__file__), "static"))
+    )
+)
 
 spacy_models = list(get_installed_models())
 

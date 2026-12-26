@@ -75,7 +75,7 @@
 
 <!-- Custom JS -->
 <script>{% include 'js/url_base.js' %}</script>
-<script src="{{url_for('static', path='/continue_session.js')}}"></script>
+<script src="{{url_for('static', path='/continue_session.js')}}?v={{static_version}}"></script>
 
 <script>
     sessionStorage.clear();
