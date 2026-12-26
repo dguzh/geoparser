@@ -72,8 +72,8 @@ A feature is one entry in the gazetteer the resolver was using, whose name is in
 
 .. code-block:: python
 
-   data = document.features[0].data
-   print(data.get("name"), data.get("country_name"), data.get("feature_name"))
+   toponym, feature = document.annotations[0]
+   print(feature.data.get("name"), feature.data.get("country_name"), feature.data.get("feature_name"))
 
 ``identifier`` is the gazetteer's stable id for the place. It is what to store when you need a reference that survives — in annotations, in exported data, in anything you come back to — and what to group or count by. Names are not unique: GeoNames has 122 places called Paris, so counting by ``data["name"]`` silently merges places that happen to share a name, while counting by ``identifier`` does not. Two features are equal if they have the same identifier in the same gazetteer, so you can also count the features themselves:
 
@@ -108,7 +108,7 @@ What May Be Missing
 
 Two things are absent often enough that reading results means allowing for them.
 
-**A toponym may not be resolved.** It still has a feature, but one whose ``identifier`` is ``None``, which says that the gazetteer has no entry for the place. Such a feature counts as false, has no ``data``, no ``names`` and no ``geometry``, and tells you which gazetteer it refers to:
+**A toponym may not be resolved.** It still has a feature, but one whose ``identifier`` is ``None``, which says that the gazetteer has no entry for the place. In an ``if``, such a feature behaves like an empty list, so ``if not feature`` is the check:
 
 .. code-block:: python
 
@@ -120,17 +120,14 @@ Two things are absent often enough that reading results means allowing for them.
 
 This is a prediction like any other, and it can be wrong. ``SentenceTransformerResolver`` predicts that there is no entry if no candidate is similar enough to the context, so an unresolved toponym may well be in the gazetteer. Searching for it, as described in :doc:`gazetteers`, tells you.
 
-.. warning::
-
-   A forgotten check does not raise an error. ``feature.data.get("name")`` simply returns ``None`` for a toponym that was not resolved, just as it does for an attribute the gazetteer does not record.
+Without the check, you get empty values rather than an error: ``data`` is an empty dictionary, and ``geometry`` is ``None``. ``feature.data.get("name")`` is then ``None``, just as it is for an attribute the gazetteer does not record. Check the feature wherever that difference matters to you.
 
 **A feature may lack an attribute or a geometry.** Attributes are absent wherever the gazetteer has nothing to record: the Pacific Ocean, for instance, has no ``country_name``. ``geometry`` can likewise be ``None`` — every GeoNames entry has coordinates, but a gazetteer you build yourself need not give all of its places a geometry.
 
 .. code-block:: python
 
-   geometry = document.features[0].geometry
-   if geometry is not None:
-       print(geometry.x, geometry.y)
+   if feature.geometry is not None:
+       print(feature.geometry.x, feature.geometry.y)
 
 Which of these you see says something about your setup rather than about the library. A name that recurs in your corpus and never resolves usually means the gazetteer does not cover that kind of place, or that the resolver's threshold is too high for your material — see :doc:`modules`. It is also worth parsing whole paragraphs rather than isolated sentences, since the resolver uses the words around a name to choose between places that share it — see :ref:`quickstart-context`.
 

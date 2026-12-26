@@ -80,7 +80,7 @@ Each toponym knows its ``text`` and where it sits in the document (``start`` and
 
 Each feature is one entry in a gazetteer. It carries the gazetteer's ``data`` for that place as a dictionary, and its ``geometry`` as a shape you can map, measure, or export. Because gazetteers differ, so do the available attributes — GeoNames calls a place's name ``name``, SwissNames3D calls it ``NAME`` — so read them defensively rather than assuming.
 
-A name that was recognized but not resolved has a feature as well: one that says there is no entry in the gazetteer. It counts as false, so checking for it takes one word. From a resolver this is a prediction, which can be wrong like any other. In a gold standard it is a fact about the gazetteer. Either way it is a proper part of the result, not a gap in it.
+A name that was recognized but not resolved has a feature as well: one that says there is no entry in the gazetteer. From a resolver this is a prediction, which can be wrong like any other. In a gold standard it is a fact about the gazetteer. Either way it is a proper part of the result, not a gap in it.
 
 Text In, Documents Out
 ----------------------
@@ -89,7 +89,7 @@ The two kinds of thing never mix. A text is what you put in, and it is an ordina
 
 The same holds inside the pipeline. A recognizer receives texts and returns toponyms. A resolver receives texts and toponyms and returns features. Training follows the pattern, too: a module learns from the inputs it would receive and the answers it should have given. Readers who know scikit-learn will recognize the idea.
 
-Nothing is stored unless you store it. The library keeps no database and no workspace of its own; documents live in memory for as long as you use them, and one function call writes them to a file. Comparing two pipelines means having two lists of documents, and :doc:`guides/saving` shows how to keep track of which is which.
+Nothing is stored unless you store it. The library keeps no database and no workspace of its own; documents live in memory for as long as you use them, and one function call writes them to a file. Comparing two pipelines means having two lists of documents.
 
 Words You Will See
 ------------------

@@ -31,7 +31,7 @@ An evaluation compares what a module predicts to what a human says is correct. T
        ),
    ]
 
-``Feature("geonames", None)`` says that the gazetteer has no entry for this place. That is an answer like any other, and a resolver is expected to agree with it — here, by not mistaking Gulliver's Lilliput for one of the real places of that name. It holds for the version of the gazetteer you annotated with, since gazetteers grow: a place that is missing today may have an entry in a later one.
+``Feature("geonames", None)`` says that the gazetteer has no entry for this place. That is an answer like any other, and a resolver is expected to agree with it — here, by not mistaking Gulliver's Lilliput for one of the real places of that name. It holds for the version of the gazetteer you annotated with, since gazetteers grow: a place that is missing today may have an entry in a later one. Now and then an entry also disappears. If the gold standard refers to one that the installed gazetteer does not have, the evaluation of a resolver stops with an error that names it, so that you can correct the annotation.
 
 The functions below take toponyms and features separately, just like the modules:
 
@@ -153,17 +153,33 @@ Counting the places without an entry is part of the task: a resolver should noti
 
 Distances are measured between the centers of the two places. If the gazetteer does not record where a place is, only that very entry counts as correct.
 
-Comparing Two Modules
----------------------
+Comparing Modules
+-----------------
 
-To compare two resolvers, evaluate both against the same gold standard. To see how much they differ from each other, for which you do not need annotations, pass the features of one in place of the gold standard:
+To compare modules, evaluate each of them against the same gold standard. In the same way you can see what a parameter does:
 
 .. code-block:: python
 
-   strict = SentenceTransformerResolver(gazetteer=resolver.gazetteer, min_similarity=0.7)
+   gazetteer = Gazetteer("geonames")
 
-   agreement = evaluate_resolution(resolver.predict(texts, toponyms), strict.predict(texts, toponyms))
+   for threshold in [0.5, 0.6, 0.7, 0.8]:
+       resolver = SentenceTransformerResolver(gazetteer=gazetteer, min_similarity=threshold)
+       scores = evaluate_resolution(features, resolver.predict(texts, toponyms))
+       print(threshold, scores.accuracy)
+
+If you choose the best value this way, it is the best for these texts. To report how well the module works, evaluate it on others.
+
+Without a gold standard, you can still see how much two resolvers differ. Pass the features of one in place of the correct ones:
+
+.. code-block:: python
+
+   default = SentenceTransformerResolver(gazetteer=gazetteer)
+   strict = SentenceTransformerResolver(gazetteer=gazetteer, min_similarity=0.7)
+
+   agreement = evaluate_resolution(default.predict(texts, toponyms), strict.predict(texts, toponyms))
    print(agreement.accuracy)
+
+This is the share of toponyms for which both give the same answer. It does not tell you which of the two is better.
 
 What Is Not Measured, and Why
 -----------------------------

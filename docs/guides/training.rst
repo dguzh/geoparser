@@ -40,7 +40,7 @@ or read them from a file exported from the annotator:
 
 Positions are character offsets into the text, with ``end`` exclusive. They are checked against the text when the document is created, so an offset that is off by one is reported right away.
 
-Note that a feature is a specific entry in the gazetteer, not a place in the abstract, so it is worth checking which one you have picked. GeoNames distinguishes the city of Geneva (``2660646``) from the canton of the same name (``2660645``); for this sentence the city is the right answer, and training on the canton would teach the resolver the wrong association. ``Gazetteer("geonames").find("2660646")`` is the quickest way to confirm an identifier before committing to it.
+GeoNames often has several entries with the same name, so check that you picked the right one. The city of Geneva (``2660646``) and the canton of Geneva (``2660645``) are separate entries, for example. In this sentence the city is meant, and training on the canton would teach the resolver the wrong association. ``Gazetteer("geonames").find("2660646")`` is the quickest way to confirm an identifier before committing to it.
 
 If a place is not in the gazetteer, use ``Feature("geonames", None)``.
 
@@ -119,7 +119,7 @@ The ``SentenceTransformerResolver`` compares the text around a place name to des
        warmup_ratio=0.1,
    )
 
-Toponyms without an entry in the gazetteer are skipped, since there is no correct candidate to learn from. All other features must come from the gazetteer the resolver uses.
+Every toponym needs a feature of the gazetteer the resolver uses. Those marked with ``Feature("geonames", None)`` are left out of the training, because the resolver only learns from names whose correct place is known.
 
 The training parameters differ slightly from the recognizer. Transformer models typically require fewer epochs — often a single epoch is sufficient for fine-tuning. The ``learning_rate`` is usually set quite low (2e-5 is a common default) to avoid destroying the knowledge the model already has. The ``warmup_ratio`` controls how gradually the learning rate increases from zero at the start of training, which helps stabilize the training process.
 

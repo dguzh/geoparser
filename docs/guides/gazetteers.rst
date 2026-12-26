@@ -125,7 +125,20 @@ A feature can also be created directly, from the name of the gazetteer and the i
    feature = Feature("geonames", "2988507")
    print(feature.data.get("name"))
 
-Accessing an attribute raises an error if the gazetteer has no entry with this identifier.
+With an identifier that the gazetteer does not have, the two behave differently, and neither is the same as an unresolved toponym:
+
+.. list-table::
+   :header-rows: 1
+   :widths: 46 54
+
+   * - Case
+     - Result
+   * - ``gazetteer.find("0")``
+     - ``None``, because the search found nothing
+   * - ``Feature("geonames", "0").data``
+     - An error, because the feature claims an entry that does not exist
+   * - ``Feature("geonames", None).data``
+     - An empty dictionary, because the feature says that there is no entry
 
 Working with Features
 ---------------------
