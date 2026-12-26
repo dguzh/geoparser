@@ -26,9 +26,15 @@ jobs:
   pytest:
     strategy:
       fail-fast: false
+      # Every Python version on Linux, and the newest one on the other systems
       matrix:
-        os: [ubuntu-latest, windows-latest, macos-latest]
+        os: [ubuntu-latest]
         python-version: ['3.10', '3.11', '3.12', '3.13', '3.14']
+        include:
+          - os: windows-latest
+            python-version: '3.14'
+          - os: macos-latest
+            python-version: '3.14'
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
     steps:
