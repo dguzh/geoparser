@@ -112,7 +112,7 @@ class TestInitialization:
     def test_records_its_configuration(self, make_resolver):
         """The configuration names the gazetteer and when it was built."""
         assert make_resolver(max_tiers=2).config == {
-            "model_name": "dguzh/geo-all-MiniLM-L6-v2",
+            "model": "dguzh/geo-all-MiniLM-L6-v2",
             "gazetteer": {
                 "name": "geonames",
                 "created_at": "2026-01-01T00:00:00+00:00",
@@ -129,9 +129,9 @@ class TestInitialization:
 
     def test_accepts_the_path_of_a_model(self, make_resolver):
         """A trained model is given by its path."""
-        resolver = make_resolver(model_name=Path("models/resolver"))
+        resolver = make_resolver(model=Path("models/resolver"))
 
-        assert resolver.config["model_name"] == str(Path("models/resolver"))
+        assert resolver.config["model"] == str(Path("models/resolver"))
 
     def test_reports_a_missing_gazetteer_before_loading_models(
         self, make_artifact, monkeypatch

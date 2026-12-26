@@ -99,7 +99,7 @@ class DocumentRepository(BaseRepository):
     ) -> list[AnnotatorDocument]:
         recognizer = None
         if apply_spacy:
-            recognizer = SpacyRecognizer(model_name=spacy_model)
+            recognizer = SpacyRecognizer(model=spacy_model)
 
         documents = []
         for file in files:
@@ -192,7 +192,7 @@ class DocumentRepository(BaseRepository):
     @classmethod
     def parse(cls, db: DBSession, id: uuid.UUID) -> AnnotatorDocument:
         document = cls.read(db, id)
-        recognizer = SpacyRecognizer(model_name=document.spacy_model)
+        recognizer = SpacyRecognizer(model=document.spacy_model)
         spacy_toponyms = cls._recognize(recognizer, document.text)
         old_toponyms = document.toponyms
         new_toponyms = ToponymRepository._remove_duplicates(

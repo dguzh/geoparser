@@ -52,11 +52,11 @@ The default configuration uses the ``en_core_web_sm`` model and recognizes entit
 
    # Use a more accurate transformer-based model
    recognizer = SpacyRecognizer(
-       model_name="en_core_web_trf",
+       model="en_core_web_trf",
        entity_types=["GPE", "LOC"]  # Only geopolitical entities and locations
    )
 
-The ``model_name`` parameter accepts any spaCy model that includes a named entity recognizer. Larger models like ``en_core_web_trf`` provide higher accuracy but require more memory and processing time. For non-English texts, specify an appropriate spaCy model for that language.
+The ``model`` parameter accepts any spaCy model that includes a named entity recognizer. Larger models like ``en_core_web_trf`` provide higher accuracy but require more memory and processing time. For non-English texts, specify an appropriate spaCy model for that language.
 
 The ``entity_types`` parameter allows you to filter which entity types are considered as toponyms. By default, the recognizer includes FAC (facilities like buildings and landmarks), GPE (geopolitical entities like countries and cities), and LOC (natural locations and regions). If your application only needs to identify country and city names, you might restrict this to just GPE.
 
@@ -85,13 +85,13 @@ The default configuration uses the ``dguzh/geo-all-MiniLM-L6-v2`` model with the
 
    # Use a more accurate model with Swiss gazetteer
    resolver = SentenceTransformerResolver(
-       model_name="dguzh/geo-all-distilroberta-v1",
+       model="dguzh/geo-all-distilroberta-v1",
        gazetteer=Gazetteer("swissnames3d"),
        min_similarity=0.5,  # Accept more candidates
        max_tiers=2  # Search through fewer tiers for faster processing
    )
 
-The ``model_name`` parameter specifies which SentenceTransformer model to use for generating embeddings. The library provides two pre-trained models fine-tuned for toponym disambiguation: ``dguzh/geo-all-MiniLM-L6-v2`` offers fast processing with good accuracy, while ``dguzh/geo-all-distilroberta-v1`` provides higher accuracy at the cost of speed and memory. These models were trained on English news articles and work best with English text and the GeoNames gazetteer. For other languages or domains, you should train a custom model as described in the :doc:`training` guide.
+The ``model`` parameter specifies which SentenceTransformer model to use for generating embeddings. The library provides two pre-trained models fine-tuned for toponym disambiguation: ``dguzh/geo-all-MiniLM-L6-v2`` offers fast processing with good accuracy, while ``dguzh/geo-all-distilroberta-v1`` provides higher accuracy at the cost of speed and memory. These models were trained on English news articles and work best with English text and the GeoNames gazetteer. For other languages or domains, you should train a custom model as described in the :doc:`training` guide.
 
 The ``gazetteer`` parameter is the gazetteer to search, which must be installed on your system. Without it, the resolver uses GeoNames, because that is what the default model was fine-tuned on. Each gazetteer has different coverage and attribute schemas, so make sure your application requirements match the gazetteer's capabilities.
 

@@ -49,9 +49,9 @@ class TestTraining:
             texts, toponyms, features, output_path=tmp_path / "resolver", epochs=1
         )
         geoparser = Geoparser(
-            recognizer=SpacyRecognizer(model_name=str(tmp_path / "recognizer")),
+            recognizer=SpacyRecognizer(model=str(tmp_path / "recognizer")),
             resolver=SentenceTransformerResolver(
-                model_name=str(tmp_path / "resolver"),
+                model=str(tmp_path / "resolver"),
                 gazetteer=Gazetteer("andorranames"),
                 attribute_map=real_sentencetransformer_resolver.attribute_map,
             ),

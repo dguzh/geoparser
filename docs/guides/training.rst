@@ -61,7 +61,7 @@ Fine-tuning a ``SpacyRecognizer`` continues the training of an existing spaCy mo
 
    from geoparser.modules import SpacyRecognizer
 
-   recognizer = SpacyRecognizer(model_name="en_core_web_sm")
+   recognizer = SpacyRecognizer(model="en_core_web_sm")
 
    recognizer.fit(
        texts,
@@ -93,7 +93,7 @@ The recognizer you trained uses the new model from now on. To use it in another 
 
 .. code-block:: python
 
-   recognizer = SpacyRecognizer(model_name="models/recognizer")
+   recognizer = SpacyRecognizer(model="models/recognizer")
 
 Training the Resolver
 ---------------------
@@ -128,7 +128,7 @@ The trained model is used in the same way. To load it in another session:
 .. code-block:: python
 
    resolver = SentenceTransformerResolver(
-       model_name="models/resolver",
+       model="models/resolver",
        gazetteer=gazetteer,
    )
 

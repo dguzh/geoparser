@@ -11,7 +11,7 @@ import pytest
 
 import geoparser
 from geoparser import Geoparser, Toponym
-from geoparser.modules import SentenceTransformerResolver
+from geoparser.modules import SentenceTransformerResolver, SpacyRecognizer
 
 PAGE = "https://docs.geoparser.app/en/latest/migration.html"
 
@@ -62,6 +62,14 @@ class TestRemoved:
         ):
             SentenceTransformerResolver(gazetteer_name="swissnames3d")
 
+    @pytest.mark.parametrize("module", [SpacyRecognizer, SentenceTransformerResolver])
+    def test_model_name(self, module):
+        """The message shows the new form with the value that was passed."""
+        with pytest.raises(
+            TypeError, match=f"'model_name' .*model='models/mine'.* {PAGE}"
+        ):
+            module(model_name="models/mine")
+
     def test_name_instead_of_a_gazetteer(self):
         """A name is not a gazetteer."""
         with pytest.raises(TypeError, match=r"Pass Gazetteer\('swissnames3d'\)"):
@@ -73,3 +81,4 @@ class TestRemoved:
 
         assert "gazetteer" in parameters
         assert "gazetteer_name" not in parameters
+        assert "model_name" not in parameters

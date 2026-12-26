@@ -35,14 +35,14 @@ class TestSentenceTransformerResolverIntegration:
 
         # Assert
         assert resolver is not None
-        assert resolver.model_name == "dguzh/geo-all-MiniLM-L6-v2"
+        assert resolver.model == "dguzh/geo-all-MiniLM-L6-v2"
         assert resolver.gazetteer.name == "andorranames"
 
     def test_creates_with_custom_parameters(self, andorra_gazetteer):
         """Test that SentenceTransformerResolver accepts custom parameters."""
         # Act
         resolver = SentenceTransformerResolver(
-            model_name="dguzh/geo-all-MiniLM-L6-v2",
+            model="dguzh/geo-all-MiniLM-L6-v2",
             gazetteer=Gazetteer("andorranames"),
             min_similarity=0.6,
             max_tiers=5,
@@ -50,7 +50,7 @@ class TestSentenceTransformerResolverIntegration:
         )
 
         # Assert
-        assert resolver.model_name == "dguzh/geo-all-MiniLM-L6-v2"
+        assert resolver.model == "dguzh/geo-all-MiniLM-L6-v2"
         assert resolver.gazetteer.name == "andorranames"
         assert resolver.min_similarity == 0.6
         assert resolver.max_tiers == 5
@@ -319,10 +319,8 @@ class TestSentenceTransformerResolverIntegration:
         # Check that model files were created
         assert len(list(output_path.iterdir())) > 0
         # The resolver uses the trained model now, and says so
-        assert real_sentencetransformer_resolver.model_name == str(output_path)
-        assert real_sentencetransformer_resolver.config["model_name"] == str(
-            output_path
-        )
+        assert real_sentencetransformer_resolver.model == str(output_path)
+        assert real_sentencetransformer_resolver.config["model"] == str(output_path)
 
     def test_fit_raises_error_with_no_training_data(
         self,

@@ -24,7 +24,7 @@ The novel is split into its 37 chapters, each chapter parsed on its own, and the
    from geoparser.modules import SentenceTransformerResolver, SpacyRecognizer
 
    # A transformer model finds more place names in literary prose
-   recognizer = SpacyRecognizer(model_name="en_core_web_trf")
+   recognizer = SpacyRecognizer(model="en_core_web_trf")
 
    # Stricter settings: precision matters more than recall on a map
    resolver = SentenceTransformerResolver(min_similarity=0.7, max_tiers=1)

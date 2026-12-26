@@ -9,6 +9,7 @@ from spacy.training import Example
 from geoparser.document import check_input, check_texts
 from geoparser.modules.newlines import NormalizedText
 from geoparser.modules.recognizers import Recognizer
+from geoparser.removed import removed_argument
 from geoparser.toponym import Toponym
 
 
@@ -21,28 +22,29 @@ class SpacyRecognizer(Recognizer):
     metadata as ``entity_type``.
     """
 
+    @removed_argument("model_name", "Pass it as model={value!r}.")
     def __init__(
         self,
         *,
-        model_name: str = "en_core_web_sm",
+        model: Union[str, Path] = "en_core_web_sm",
         entity_types: List[str] = ["FAC", "GPE", "LOC"],
     ):
         """
         Initialize the recognizer.
 
         Args:
-            model_name: spaCy model to use (default: "en_core_web_sm")
+            model: Name of a spaCy model, or path of a trained one (default:
+                   "en_core_web_sm")
             entity_types: List of spaCy entity types to consider as toponyms
                           (default: ["FAC", "GPE", "LOC"])
         """
-        # A model that was trained is given by its path
-        model_name = str(model_name)
+        model = str(model)
 
         # Initialize parent with the parameters
-        super().__init__(model_name=model_name, entity_types=sorted(entity_types))
+        super().__init__(model=model, entity_types=sorted(entity_types))
 
         # Store instance attributes directly from parameters
-        self.model_name = model_name
+        self.model = model
         # Convert entity_types to set for efficient lookups
         self.entity_types = set(entity_types)
 
@@ -62,12 +64,12 @@ class SpacyRecognizer(Recognizer):
         """
         # Try to load spaCy model, download if not available
         try:
-            nlp = spacy.load(self.model_name)
+            nlp = spacy.load(self.model)
         except OSError:
             # Model not found, download it
-            print(f"Downloading spaCy model '{self.model_name}'...")
-            spacy.cli.download(self.model_name)
-            nlp = spacy.load(self.model_name)
+            print(f"Downloading spaCy model '{self.model}'...")
+            spacy.cli.download(self.model)
+            nlp = spacy.load(self.model)
 
         # Remove non-NER components to optimize performance
         pipe_components = [
@@ -129,6 +131,7 @@ class SpacyRecognizer(Recognizer):
         self,
         texts: Sequence[str],
         toponyms: Sequence[Sequence[Toponym]],
+        *,
         output_path: Union[str, Path],
         epochs: int = 10,
         batch_size: int = 8,
@@ -139,7 +142,7 @@ class SpacyRecognizer(Recognizer):
         Fine-tune the spaCy model on texts with annotated toponyms.
 
         Texts without toponyms teach the model what is not a place name. Afterwards,
-        the recognizer uses the trained model, and ``model_name`` is its path.
+        the recognizer uses the trained model, and ``model`` is its path.
 
         Args:
             texts: The texts to train on
@@ -195,7 +198,7 @@ class SpacyRecognizer(Recognizer):
         self.nlp.to_disk(output_path)
 
         # From now on, this is the model the recognizer uses
-        self.model_name = self.config["model_name"] = str(output_path)
+        self.model = self.config["model"] = str(output_path)
 
         print(f"Model fine-tuning completed and saved to: {output_path}")
 

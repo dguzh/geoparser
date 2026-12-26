@@ -105,7 +105,7 @@ class TestSpacyRecognizerIntegration:
         """Test that SpacyRecognizer only identifies configured entity types."""
         # Arrange
         recognizer = SpacyRecognizer(
-            model_name="en_core_web_sm", entity_types=["GPE"]  # Only GPE, not LOC
+            model="en_core_web_sm", entity_types=["GPE"]  # Only GPE, not LOC
         )
         texts = ["New York is a city."]  # GPE entity
 
@@ -183,8 +183,13 @@ class TestSpacyRecognizerIntegration:
         # Check that model files were created
         assert len(list(output_path.iterdir())) > 0
         # The recognizer uses the trained model now, and says so
-        assert real_spacy_recognizer.model_name == str(output_path)
-        assert real_spacy_recognizer.config["model_name"] == str(output_path)
+        assert real_spacy_recognizer.model == str(output_path)
+        assert real_spacy_recognizer.config["model"] == str(output_path)
+
+    def test_fit_takes_settings_by_name(self, real_spacy_recognizer, tmp_path):
+        """A list of numbers does not say what is what."""
+        with pytest.raises(TypeError, match="positional"):
+            real_spacy_recognizer.fit(["Berlin"], [[]], tmp_path / "m", 5, 8)
 
     def test_fit_rejects_toponyms_that_do_not_fit(
         self, real_spacy_recognizer, tmp_path
@@ -192,7 +197,9 @@ class TestSpacyRecognizerIntegration:
         """Positions from another text would teach the wrong names."""
         with pytest.raises(ValueError, match="does not match the text"):
             real_spacy_recognizer.fit(
-                ["Berlin is in Germany."], [[Toponym("Paris", 0, 5)]], tmp_path / "m"
+                ["Berlin is in Germany."],
+                [[Toponym("Paris", 0, 5)]],
+                output_path=tmp_path / "m",
             )
 
     def test_fit_raises_error_with_no_training_data(
@@ -291,7 +298,7 @@ class TestSpacyRecognizerIntegration:
             real_spacy_recognizer.fit(
                 ["Berlin is a city.", "Paris, too."],
                 [[Toponym("Berlin", 0, 6)]],
-                tmp_path / "model",
+                output_path=tmp_path / "model",
             )
 
     def test_line_endings_make_no_difference(self, real_spacy_recognizer):

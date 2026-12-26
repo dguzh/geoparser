@@ -7,7 +7,7 @@ Migrating to Version 0.7
 
 Version 0.7 introduces a new data model. Earlier versions stored texts and results in a database and returned objects connected to it. Now, parsing a text returns a plain document with its toponyms and features, which can be used directly or saved to a file.
 
-This page lists all changes to the interface, with the old and the new form side by side. For a script that only calls ``parse()`` and reads the results, `Reading Results`_ and `Choosing a Gazetteer`_ cover everything. If it uses ``save=True`` or ``Project``, `Saving Results`_ and `Projects`_ show what takes their place. The most common old forms raise an error that names the new one.
+This page lists all changes to the interface, with the old and the new form side by side. For a script that only calls ``parse()`` and reads the results, `Reading Results`_, `Choosing a Gazetteer`_, and `Choosing a Model`_ cover everything. If it uses ``save=True`` or ``Project``, `Saving Results`_ and `Projects`_ show what takes their place. The most common old forms raise an error that names the new one.
 
 What Stays the Same
 -------------------
@@ -57,9 +57,20 @@ A resolver is given the gazetteer instead of its name. Without one, it still use
 
    resolver = SentenceTransformerResolver(gazetteer=Gazetteer("swissnames3d"))
 
-Parameters of the built-in modules have to be given by name, as in ``SpacyRecognizer(model_name="en_core_web_trf")``.
-
 ``Gazetteer.gazetteer_name`` is now ``Gazetteer.name``, and ``Feature.gazetteer_name`` is ``Feature.gazetteer``.
+
+Choosing a Model
+----------------
+
+``model_name`` is now called ``model`` in both built-in modules, because it takes the path of a model you trained as well as a name. All of their parameters have to be given by name.
+
+.. code-block:: python
+
+   # Before
+   recognizer = SpacyRecognizer(model_name="en_core_web_trf")
+
+   # Now
+   recognizer = SpacyRecognizer(model="en_core_web_trf")
 
 Running a Single Stage
 ----------------------
@@ -185,7 +196,7 @@ Annotated texts are documents, too. They are created directly, or read from the 
 
 If you only marked the names, with ``create_references()`` but not ``create_referents()``, use ``Feature("geonames", None)`` for each of them. That is enough to train and evaluate a recognizer, but not a resolver.
 
-Modules are trained directly. Other arguments, such as ``epochs``, stay the same:
+Modules are trained directly. Other arguments, such as ``epochs``, stay the same and have to be given by name:
 
 .. code-block:: python
 

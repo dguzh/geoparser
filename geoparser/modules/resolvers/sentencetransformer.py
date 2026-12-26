@@ -57,6 +57,7 @@ class SentenceTransformerResolver(Resolver):
         },
     }
 
+    @removed_argument("model_name", "Pass it as model={value!r}.")
     @removed_argument(
         "gazetteer_name",
         "Pass the gazetteer itself: gazetteer=Gazetteer({value!r}).",
@@ -64,7 +65,7 @@ class SentenceTransformerResolver(Resolver):
     def __init__(
         self,
         *,
-        model_name: str = "dguzh/geo-all-MiniLM-L6-v2",
+        model: Union[str, Path] = "dguzh/geo-all-MiniLM-L6-v2",
         gazetteer: Optional[Gazetteer] = None,
         min_similarity: float = 0.6,
         max_tiers: int = 3,
@@ -74,7 +75,8 @@ class SentenceTransformerResolver(Resolver):
         Initialize the SentenceTransformerResolver.
 
         Args:
-            model_name: HuggingFace model name for SentenceTransformer
+            model: Name of a SentenceTransformer model on Hugging Face, or path of a
+                   trained one
             gazetteer: Gazetteer to search. GeoNames if not given, which the default
                        model was fine-tuned on.
             min_similarity: Minimum similarity threshold to stop candidate generation
@@ -97,12 +99,11 @@ class SentenceTransformerResolver(Resolver):
                 f"Expected a gazetteer, got a name. Pass Gazetteer({gazetteer!r})."
             )
 
-        # A model that was trained is given by its path
-        model_name = str(model_name)
+        model = str(model)
 
         # Initialize parent with the parameters
         super().__init__(
-            model_name=model_name,
+            model=model,
             gazetteer=gazetteer,
             min_similarity=min_similarity,
             max_tiers=max_tiers,
@@ -110,7 +111,7 @@ class SentenceTransformerResolver(Resolver):
         )
 
         # Store instance attributes directly from parameters
-        self.model_name = model_name
+        self.model = model
         self.gazetteer = gazetteer
         self.min_similarity = min_similarity
         self.max_tiers = max_tiers
@@ -121,8 +122,8 @@ class SentenceTransformerResolver(Resolver):
         )
 
         # Initialize transformer and tokenizer
-        self.transformer = SentenceTransformer(model_name)
-        self.tokenizer = AutoTokenizer.from_pretrained(model_name)
+        self.transformer = SentenceTransformer(model)
+        self.tokenizer = AutoTokenizer.from_pretrained(model)
 
         # Initialize spaCy model for sentence splitting
         self.nlp = self._load_spacy_model("xx_sent_ud_sm")
@@ -669,6 +670,7 @@ class SentenceTransformerResolver(Resolver):
         texts: Sequence[str],
         toponyms: Sequence[Sequence[Toponym]],
         features: Sequence[Sequence[Feature]],
+        *,
         output_path: Union[str, Path],
         epochs: int = 1,
         batch_size: int = 8,
@@ -681,7 +683,7 @@ class SentenceTransformerResolver(Resolver):
 
         The candidates the gazetteer has for a toponym become positive and negative
         examples for a contrastive loss. Toponyms with an absent feature are skipped.
-        Afterwards, the resolver uses the trained model, and ``model_name`` is its path.
+        Afterwards, the resolver uses the trained model, and ``model`` is its path.
 
         Args:
             texts: The texts to train on
@@ -751,7 +753,7 @@ class SentenceTransformerResolver(Resolver):
 
         # From now on, this is the model the resolver uses. Embeddings from before the
         # training no longer match it.
-        self.model_name = self.config["model_name"] = str(output_path)
+        self.model = self.config["model"] = str(output_path)
         self.candidate_embeddings.clear()
 
         print(f"Model fine-tuning completed and saved to: {output_path}")

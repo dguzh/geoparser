@@ -28,7 +28,7 @@ class TestSpacyRecognizerInitialization:
         recognizer = SpacyRecognizer()
 
         # Assert
-        assert recognizer.model_name == "en_core_web_sm"
+        assert recognizer.model == "en_core_web_sm"
         assert recognizer.entity_types == {"FAC", "GPE", "LOC"}
 
     def test_parameters_are_given_by_name(self):
@@ -37,18 +37,18 @@ class TestSpacyRecognizerInitialization:
             SpacyRecognizer("en_core_web_sm")
 
     @patch("geoparser.modules.recognizers.spacy.spacy.load")
-    def test_creates_with_custom_model_name(self, mock_spacy_load):
-        """Test that SpacyRecognizer can be created with custom model name."""
+    def test_creates_with_custom_model(self, mock_spacy_load):
+        """Test that SpacyRecognizer can be created with custom model."""
         # Arrange
         mock_nlp = Mock()
         mock_nlp.pipe_names = []
         mock_spacy_load.return_value = mock_nlp
 
         # Act
-        recognizer = SpacyRecognizer(model_name="en_core_web_lg")
+        recognizer = SpacyRecognizer(model="en_core_web_lg")
 
         # Assert
-        assert recognizer.model_name == "en_core_web_lg"
+        assert recognizer.model == "en_core_web_lg"
         mock_spacy_load.assert_called_once_with("en_core_web_lg")
 
     @patch("geoparser.modules.recognizers.spacy.spacy.load")
@@ -81,7 +81,7 @@ class TestSpacyRecognizerInitialization:
 
     @patch("geoparser.modules.recognizers.spacy.spacy.load")
     def test_config_contains_model_and_entity_types(self, mock_spacy_load):
-        """Test that config stores model_name and entity_types."""
+        """Test that config stores model and entity_types."""
         # Arrange
         mock_nlp = Mock()
         mock_nlp.pipe_names = []
@@ -89,11 +89,11 @@ class TestSpacyRecognizerInitialization:
 
         # Act
         recognizer = SpacyRecognizer(
-            model_name="en_core_web_sm", entity_types=["GPE", "LOC"]
+            model="en_core_web_sm", entity_types=["GPE", "LOC"]
         )
 
         # Assert
-        assert recognizer.config["model_name"] == "en_core_web_sm"
+        assert recognizer.config["model"] == "en_core_web_sm"
         assert recognizer.config["entity_types"] == ["GPE", "LOC"]
 
     @patch("geoparser.modules.recognizers.spacy.spacy.load")
@@ -142,7 +142,7 @@ class TestSpacyRecognizerInitialization:
         mock_spacy_load.side_effect = [OSError("Model not found"), mock_nlp]
 
         # Act
-        recognizer = SpacyRecognizer(model_name="en_core_web_sm")
+        recognizer = SpacyRecognizer(model="en_core_web_sm")
 
         # Assert
         mock_download.assert_called_once_with("en_core_web_sm")
@@ -158,7 +158,7 @@ class TestSpacyRecognizerInitialization:
         mock_spacy_load.return_value = mock_nlp
 
         # Act
-        recognizer = SpacyRecognizer(model_name="en_core_web_sm")
+        recognizer = SpacyRecognizer(model="en_core_web_sm")
 
         # Assert
         # spacy.load should be called only once (no download needed)

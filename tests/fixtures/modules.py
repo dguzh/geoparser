@@ -84,7 +84,7 @@ def real_spacy_recognizer():
     Returns:
         SpacyRecognizer instance with loaded model
     """
-    return SpacyRecognizer(model_name="en_core_web_sm", entity_types=["GPE", "LOC"])
+    return SpacyRecognizer(model="en_core_web_sm", entity_types=["GPE", "LOC"])
 
 
 # Real Resolvers for Integration Tests
@@ -118,7 +118,7 @@ def real_sentencetransformer_resolver(andorra_gazetteer):
     }
 
     return SentenceTransformerResolver(
-        model_name="dguzh/geo-all-MiniLM-L6-v2",
+        model="dguzh/geo-all-MiniLM-L6-v2",
         gazetteer=Gazetteer("andorranames"),
         min_similarity=0.5,
         max_tiers=2,
