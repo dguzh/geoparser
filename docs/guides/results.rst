@@ -108,7 +108,7 @@ What May Be Missing
 
 Two things are absent often enough that reading results means allowing for them.
 
-**A toponym may not be resolved.** It still has a feature, but one whose ``identifier`` is ``None``, which says that the gazetteer has no entry for the place. In an ``if``, such a feature behaves like an empty list, so ``if not feature`` is the check:
+**A toponym may not be resolved.** It still has a feature, but one whose ``identifier`` is ``None``, which says that the gazetteer has no entry for the place. You can check for this with ``if not feature``:
 
 .. code-block:: python
 

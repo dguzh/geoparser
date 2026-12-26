@@ -133,7 +133,7 @@ The code above works only because every name resolved and every attribute was pr
    Atlantic: Atlantic Ocean
    Antarctica: Antarctica
 
-Every toponym has a feature, even if the gazetteer does not contain the place. The feature then says that there is no entry. In an ``if``, such a feature behaves like an empty list, so ``if not feature`` is the check.
+Every toponym has a feature, even if the gazetteer does not contain the place. The feature then says that there is no entry, which you can check with ``if not feature``.
 
 Like every answer of a resolver, this is a prediction, and it can be wrong. For South Georgia it is: GeoNames does contain the island, but its similarity to the context stayed just below the resolver's threshold. :ref:`quickstart-customizing` shows how to lower it.
 
