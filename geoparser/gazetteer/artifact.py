@@ -20,12 +20,13 @@ import os
 import sqlite3
 import threading
 import typing as t
+import weakref
 from pathlib import Path
 
 from appdirs import user_data_dir
 
-from geoparser.db.functions import levenshtein, soundex
-from geoparser.gazetteer.feature import Feature
+from geoparser.gazetteer.feature import Feature, FeatureRow
+from geoparser.gazetteer.functions import levenshtein, soundex
 
 # Bump when the artifact schema changes; artifacts with a different version
 # must be rebuilt.
@@ -184,6 +185,11 @@ class GazetteerArtifact:
         """Coordinate reference system of the artifact's geometries."""
         return self.metadata["crs"]
 
+    @property
+    def created_at(self) -> t.Optional[str]:
+        """Date and time the artifact was built, in ISO 8601 format."""
+        return self.metadata.get("created_at")
+
     def _connection(self) -> sqlite3.Connection:
         """Return the read-only SQLite connection for the current thread."""
         connection = getattr(self._local, "connection", None)
@@ -207,17 +213,27 @@ class GazetteerArtifact:
         return dict(rows)
 
     def _features_from_rows(self, rows: t.Iterable[t.Tuple]) -> t.List[Feature]:
-        return [
-            Feature(
-                artifact=self,
-                id=row[0],
-                identifier=row[1],
-                source=row[2],
-                data=row[3],
-                geometry=row[4],
+        return [Feature._from_row(self, FeatureRow(*row)) for row in rows]
+
+    def find_row(self, identifier: str) -> t.Optional[FeatureRow]:
+        """
+        Find the row of a feature by its identifier.
+
+        Args:
+            identifier: The identifier value of the feature to find
+
+        Returns:
+            Row of the feature if found, None otherwise
+        """
+        row = (
+            self._connection()
+            .execute(
+                f"SELECT {self._FEATURE_COLUMNS} FROM feature f WHERE f.identifier = ?",
+                (str(identifier),),
             )
-            for row in rows
-        ]
+            .fetchone()
+        )
+        return None if row is None else FeatureRow(*row)
 
     def find(self, identifier: str) -> t.Optional[Feature]:
         """
@@ -229,17 +245,8 @@ class GazetteerArtifact:
         Returns:
             Feature object if found, None otherwise
         """
-        row = (
-            self._connection()
-            .execute(
-                f"SELECT {self._FEATURE_COLUMNS} FROM feature f WHERE f.identifier = ?",
-                (str(identifier),),
-            )
-            .fetchone()
-        )
-        if row is None:
-            return None
-        return self._features_from_rows([row])[0]
+        row = self.find_row(identifier)
+        return None if row is None else Feature._from_row(self, row)
 
     def get_feature_names(self, feature_id: int) -> t.List[str]:
         """
@@ -425,3 +432,45 @@ class GazetteerArtifact:
         if connection is not None:
             connection.close()
             self._local.connection = None
+
+
+# Artifacts in use, so that a gazetteer and the features that refer to it share
+# one set of connections. Entries disappear when nothing uses them any more.
+_open_artifacts: t.MutableMapping[t.Tuple, GazetteerArtifact] = (
+    weakref.WeakValueDictionary()
+)
+
+
+def open_artifact(gazetteer_name: str) -> GazetteerArtifact:
+    """
+    Open the artifact of an installed gazetteer.
+
+    An artifact that is already in use is returned again, unless the gazetteer
+    was reinstalled in the meantime.
+
+    Args:
+        gazetteer_name: Name of the gazetteer
+
+    Returns:
+        The gazetteer's artifact
+
+    Raises:
+        ValueError: If the gazetteer is not installed. Querying an uninstalled
+            gazetteer would silently return no results, so we fail here instead
+            of letting that happen unnoticed.
+    """
+    path = artifact_path(gazetteer_name)
+    try:
+        status = path.stat()
+    except FileNotFoundError:
+        raise ValueError(
+            f"Gazetteer '{gazetteer_name}' is not installed. Install it by running "
+            f"'python -m geoparser install {gazetteer_name}', or run "
+            "'python -m geoparser list' to see which gazetteers are installed."
+        ) from None
+    key = (path, status.st_mtime_ns, status.st_size)
+    artifact = _open_artifacts.get(key)
+    if artifact is None:
+        artifact = GazetteerArtifact(path)
+        _open_artifacts[key] = artifact
+    return artifact

@@ -2,44 +2,45 @@ import typing as t
 from abc import abstractmethod
 
 from geoparser.modules.module import Module
+from geoparser.toponym import Toponym
 
 
 class Recognizer(Module):
     """
-    Abstract class for modules that perform reference recognition.
+    Abstract base class of modules that find toponyms in texts.
 
-    These modules identify potential references (place names) in text.
-    They are completely database-agnostic and operate only on raw text data.
+    Subclasses implement ``predict``. Implementing ``fit`` is optional.
     """
 
-    # This base class should have NAME set to None since it should not be instantiated directly
-    NAME = None
-
-    def __init__(self, **kwargs):
-        """
-        Initialize a recognition module.
-
-        Args:
-            **kwargs: Configuration parameters for this module
-        """
-        super().__init__(**kwargs)
-
     @abstractmethod
-    def predict(
-        self, texts: t.List[str]
-    ) -> t.List[t.Union[t.List[t.Tuple[int, int]], None]]:
+    def predict(self, texts: t.Sequence[str]) -> t.List[t.List[Toponym]]:
         """
-        Predict references in multiple document texts.
-
-        This abstract method must be implemented by child classes.
+        Find the toponyms in each text.
 
         Args:
-            texts: List of document text strings to process
+            texts: The texts, exactly as the user gave them
 
         Returns:
-            A list where each element corresponds to one document at the same index in the
-            input list. Each element is either a list of (start, end) tuples containing
-            positions of references found in the document, or None to indicate that
-            predictions are not available for that document (e.g., unsupported language,
-            missing data, etc.).
+            One list of toponyms per text, in the order of the texts. The list
+            is empty for a text without toponyms. Toponyms are in the order of
+            the text and do not overlap.
         """
+
+    def fit(
+        self,
+        texts: t.Sequence[str],
+        toponyms: t.Sequence[t.Sequence[Toponym]],
+        **options: t.Any,
+    ) -> None:
+        """
+        Train the recognizer.
+
+        Args:
+            texts: The texts to train on
+            toponyms: The toponyms in each text
+            **options: Options of the training
+
+        Raises:
+            NotImplementedError: If the recognizer cannot be trained
+        """
+        raise NotImplementedError(f"{type(self).__name__} cannot be trained")

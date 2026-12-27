@@ -8,7 +8,11 @@ independent of the higher-level Gazetteer query interface.
 import pytest
 
 from geoparser.gazetteer import artifact as artifact_module
-from geoparser.gazetteer.artifact import GazetteerArtifact, artifact_path
+from geoparser.gazetteer.artifact import (
+    GazetteerArtifact,
+    artifact_path,
+    open_artifact,
+)
 
 
 @pytest.mark.unit
@@ -103,3 +107,36 @@ class TestGazetteerArtifactClose:
         feature = artifact.find("1")
 
         assert feature is not None
+
+
+@pytest.mark.unit
+class TestOpenArtifact:
+    """Test the open_artifact() helper."""
+
+    def test_raises_when_not_installed(self, make_artifact):
+        """Opening a gazetteer that is not installed says how to install it."""
+        with pytest.raises(ValueError, match="geoparser install missing"):
+            open_artifact("missing")
+
+    def test_shares_an_artifact_in_use(self, make_artifact):
+        """An artifact that is still in use is returned again."""
+        make_artifact()
+
+        first = open_artifact("testgaz")
+
+        assert open_artifact("testgaz") is first
+
+    def test_opens_the_new_artifact_after_a_reinstall(self, make_artifact):
+        """A reinstalled gazetteer is not served from the old artifact."""
+        path = make_artifact()
+        first = open_artifact("testgaz")
+        first.close()
+        path.unlink()
+        make_artifact(
+            features=[{"identifier": str(i), "names": ["x" * 500]} for i in range(99)]
+        )
+
+        second = open_artifact("testgaz")
+
+        assert second is not first
+        assert second.count_features() == 99

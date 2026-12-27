@@ -9,6 +9,7 @@ from unittest.mock import Mock, patch
 import pytest
 
 from geoparser.modules.recognizers.spacy import SpacyRecognizer
+from geoparser.toponym import Toponym
 
 
 @pytest.mark.unit
@@ -27,23 +28,27 @@ class TestSpacyRecognizerInitialization:
         recognizer = SpacyRecognizer()
 
         # Assert
-        assert recognizer.name == "SpacyRecognizer"
-        assert recognizer.model_name == "en_core_web_sm"
+        assert recognizer.model == "en_core_web_sm"
         assert recognizer.entity_types == {"FAC", "GPE", "LOC"}
 
+    def test_parameters_are_given_by_name(self):
+        """Both built-in modules are created in the same way."""
+        with pytest.raises(TypeError, match="positional"):
+            SpacyRecognizer("en_core_web_sm")
+
     @patch("geoparser.modules.recognizers.spacy.spacy.load")
-    def test_creates_with_custom_model_name(self, mock_spacy_load):
-        """Test that SpacyRecognizer can be created with custom model name."""
+    def test_creates_with_custom_model(self, mock_spacy_load):
+        """Test that SpacyRecognizer can be created with custom model."""
         # Arrange
         mock_nlp = Mock()
         mock_nlp.pipe_names = []
         mock_spacy_load.return_value = mock_nlp
 
         # Act
-        recognizer = SpacyRecognizer(model_name="en_core_web_lg")
+        recognizer = SpacyRecognizer(model="en_core_web_lg")
 
         # Assert
-        assert recognizer.model_name == "en_core_web_lg"
+        assert recognizer.model == "en_core_web_lg"
         mock_spacy_load.assert_called_once_with("en_core_web_lg")
 
     @patch("geoparser.modules.recognizers.spacy.spacy.load")
@@ -76,7 +81,7 @@ class TestSpacyRecognizerInitialization:
 
     @patch("geoparser.modules.recognizers.spacy.spacy.load")
     def test_config_contains_model_and_entity_types(self, mock_spacy_load):
-        """Test that config stores model_name and entity_types."""
+        """Test that config stores model and entity_types."""
         # Arrange
         mock_nlp = Mock()
         mock_nlp.pipe_names = []
@@ -84,11 +89,11 @@ class TestSpacyRecognizerInitialization:
 
         # Act
         recognizer = SpacyRecognizer(
-            model_name="en_core_web_sm", entity_types=["GPE", "LOC"]
+            model="en_core_web_sm", entity_types=["GPE", "LOC"]
         )
 
         # Assert
-        assert recognizer.config["model_name"] == "en_core_web_sm"
+        assert recognizer.config["model"] == "en_core_web_sm"
         assert recognizer.config["entity_types"] == ["GPE", "LOC"]
 
     @patch("geoparser.modules.recognizers.spacy.spacy.load")
@@ -125,40 +130,6 @@ class TestSpacyRecognizerInitialization:
         # Should not call remove_pipe since no unnecessary components exist
         mock_nlp.remove_pipe.assert_not_called()
 
-    @patch("geoparser.modules.recognizers.spacy.spacy.load")
-    def test_different_configs_produce_different_ids(self, mock_spacy_load):
-        """Test that different configurations produce different module IDs."""
-        # Arrange
-        mock_nlp = Mock()
-        mock_nlp.pipe_names = []
-        mock_spacy_load.return_value = mock_nlp
-
-        # Act
-        recognizer1 = SpacyRecognizer(model_name="en_core_web_sm", entity_types=["GPE"])
-        recognizer2 = SpacyRecognizer(model_name="en_core_web_sm", entity_types=["LOC"])
-
-        # Assert
-        assert recognizer1.id != recognizer2.id
-
-    @patch("geoparser.modules.recognizers.spacy.spacy.load")
-    def test_same_config_produces_same_id(self, mock_spacy_load):
-        """Test that same configuration produces same module ID."""
-        # Arrange
-        mock_nlp = Mock()
-        mock_nlp.pipe_names = []
-        mock_spacy_load.return_value = mock_nlp
-
-        # Act
-        recognizer1 = SpacyRecognizer(
-            model_name="en_core_web_sm", entity_types=["GPE", "LOC"]
-        )
-        recognizer2 = SpacyRecognizer(
-            model_name="en_core_web_sm", entity_types=["GPE", "LOC"]
-        )
-
-        # Assert
-        assert recognizer1.id == recognizer2.id
-
     @patch("geoparser.modules.recognizers.spacy.spacy.cli.download")
     @patch("geoparser.modules.recognizers.spacy.spacy.load")
     def test_downloads_model_if_not_found(self, mock_spacy_load, mock_download):
@@ -171,7 +142,7 @@ class TestSpacyRecognizerInitialization:
         mock_spacy_load.side_effect = [OSError("Model not found"), mock_nlp]
 
         # Act
-        recognizer = SpacyRecognizer(model_name="en_core_web_sm")
+        recognizer = SpacyRecognizer(model="en_core_web_sm")
 
         # Assert
         mock_download.assert_called_once_with("en_core_web_sm")
@@ -187,7 +158,7 @@ class TestSpacyRecognizerInitialization:
         mock_spacy_load.return_value = mock_nlp
 
         # Act
-        recognizer = SpacyRecognizer(model_name="en_core_web_sm")
+        recognizer = SpacyRecognizer(model="en_core_web_sm")
 
         # Assert
         # spacy.load should be called only once (no download needed)
@@ -200,24 +171,21 @@ class TestSpacyRecognizerPredict:
     """Test SpacyRecognizer predict method."""
 
     @patch("geoparser.modules.recognizers.spacy.spacy.load")
-    def test_calls_nlp_pipe_with_texts(self, mock_spacy_load):
-        """Test that predict calls nlp.pipe with input texts."""
-        # Arrange
-        mock_nlp = Mock()
-        mock_nlp.pipe_names = []
-        mock_doc = Mock()
-        mock_doc.ents = []
-        mock_nlp.pipe.return_value = [mock_doc]
-        mock_spacy_load.return_value = mock_nlp
+    def test_rejects_a_single_text(self, mock_spacy_load):
+        """A string would be read character by character."""
+        mock_spacy_load.return_value = Mock(pipe_names=[])
 
-        recognizer = SpacyRecognizer()
-        texts = ["Test text"]
+        with pytest.raises(TypeError, match="Expected several texts"):
+            SpacyRecognizer().predict("London")
 
-        # Act
-        recognizer.predict(texts)
+    @patch("geoparser.modules.recognizers.spacy.spacy.load")
+    def test_accepts_a_generator(self, mock_spacy_load):
+        """Every text gets its result, even if texts can only be read once."""
+        nlp = Mock(pipe_names=[])
+        nlp.pipe.side_effect = lambda texts: [Mock(ents=[]) for _ in texts]
+        mock_spacy_load.return_value = nlp
 
-        # Assert
-        mock_nlp.pipe.assert_called_once_with(texts)
+        assert SpacyRecognizer().predict(t for t in ["London", "Paris"]) == [[], []]
 
     @patch("geoparser.modules.recognizers.spacy.spacy.load")
     def test_extracts_entities_with_matching_types(self, mock_spacy_load):
@@ -251,7 +219,8 @@ class TestSpacyRecognizerPredict:
         # Assert
         assert len(results) == 1
         assert len(results[0]) == 1  # Only GPE entity
-        assert results[0][0] == (0, 8)
+        assert results[0][0] == Toponym("New York", 0, 8)
+        assert results[0][0].metadata == {"entity_type": "GPE"}
 
     @patch("geoparser.modules.recognizers.spacy.spacy.load")
     def test_returns_empty_list_when_no_matching_entities(self, mock_spacy_load):
@@ -308,8 +277,8 @@ class TestSpacyRecognizerPredict:
 
         # Assert
         assert len(results) == 2
-        assert results[0] == [(0, 5)]
-        assert results[1] == [(0, 4)]
+        assert results[0] == [Toponym("Paris", 0, 5)]
+        assert results[1] == [Toponym("Rome", 0, 4)]
 
     @patch("geoparser.modules.recognizers.spacy.spacy.load")
     def test_handles_empty_text_list(self, mock_spacy_load):
@@ -353,7 +322,9 @@ class TestSpacyRecognizerPredict:
         results = recognizer.predict(texts)
 
         # Assert
-        assert results[0][0] == (10, 20)  # Character offsets, not token positions
+        toponym = results[0][0]
+        assert (toponym.start, toponym.end) == (10, 20)
+        assert toponym.text == texts[0][10:20]
 
 
 @pytest.mark.unit
@@ -466,7 +437,7 @@ class TestSpacyRecognizerPrepareTrainingData:
     """Test SpacyRecognizer _prepare_training_data method."""
 
     @patch("geoparser.modules.recognizers.spacy.spacy.load")
-    def test_creates_training_examples_from_references(self, mock_spacy_load):
+    def test_creates_training_examples_from_toponyms(self, mock_spacy_load):
         """Test that _prepare_training_data creates training examples."""
         # Arrange
         mock_nlp = Mock()
@@ -495,10 +466,10 @@ class TestSpacyRecognizerPrepareTrainingData:
                     mock_example.from_dict.return_value = mock_example_instance
 
                     texts = ["Paris is beautiful"]
-                    references = [[(0, 5)]]
+                    toponyms = [[Toponym("Paris", 0, 5)]]
 
                     # Act
-                    examples = recognizer._prepare_training_data(texts, references)
+                    examples = recognizer._prepare_training_data(texts, toponyms)
 
                     # Assert
                     assert len(examples) == 1
@@ -506,8 +477,8 @@ class TestSpacyRecognizerPrepareTrainingData:
                     mock_example.from_dict.assert_called_once()
 
     @patch("geoparser.modules.recognizers.spacy.spacy.load")
-    def test_handles_multiple_references_in_document(self, mock_spacy_load):
-        """Test that _prepare_training_data handles multiple references."""
+    def test_handles_multiple_toponyms_in_text(self, mock_spacy_load):
+        """Test that _prepare_training_data handles multiple toponyms."""
         # Arrange
         mock_nlp = Mock()
         mock_nlp.pipe_names = []
@@ -530,10 +501,10 @@ class TestSpacyRecognizerPrepareTrainingData:
                     mock_example.from_dict.return_value = mock_example_instance
 
                     texts = ["Paris and London"]
-                    references = [[(0, 5), (10, 16)]]
+                    toponyms = [[Toponym("Paris", 0, 5), Toponym("London", 10, 16)]]
 
                     # Act
-                    examples = recognizer._prepare_training_data(texts, references)
+                    examples = recognizer._prepare_training_data(texts, toponyms)
 
                     # Assert
                     assert len(examples) == 1
@@ -567,10 +538,10 @@ class TestSpacyRecognizerPrepareTrainingData:
                     mock_example.from_dict.return_value = mock_example_instance
 
                     texts = ["Paris", "London"]
-                    references = [[(0, 5)], [(0, 6)]]
+                    toponyms = [[Toponym("Paris", 0, 5)], [Toponym("London", 0, 6)]]
 
                     # Act
-                    examples = recognizer._prepare_training_data(texts, references)
+                    examples = recognizer._prepare_training_data(texts, toponyms)
 
                     # Assert
                     assert len(examples) == 2

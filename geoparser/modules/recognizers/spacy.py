@@ -1,41 +1,50 @@
 import random
+import warnings
 from pathlib import Path
-from typing import List, Tuple, Union
+from typing import List, Sequence, Tuple, Union
 
 import spacy
 from spacy.training import Example
 
+from geoparser.document import check_input, check_texts
+from geoparser.modules.newlines import NormalizedText
 from geoparser.modules.recognizers import Recognizer
+from geoparser.removed import removed_argument
+from geoparser.toponym import Toponym
 
 
 class SpacyRecognizer(Recognizer):
     """
-    A recognition module that uses spaCy to identify references in document text.
+    A recognizer that uses the named entity recognition of a spaCy model.
 
-    This module identifies location-based named entities like GPE (geopolitical entity),
-    LOC (location), and FAC (facility) as potential references.
+    Entities of location types, such as GPE (geopolitical entity), LOC (location)
+    and FAC (facility), are toponyms. The entity type is in the toponym's
+    metadata as ``entity_type``.
     """
 
-    NAME = "SpacyRecognizer"
-
+    @removed_argument("model_name", "Pass it as model={value!r}.")
     def __init__(
         self,
-        model_name: str = "en_core_web_sm",
+        *,
+        model: Union[str, Path] = "en_core_web_sm",
         entity_types: List[str] = ["FAC", "GPE", "LOC"],
     ):
         """
-        Initialize the SpaCy recognition module.
+        Initialize the recognizer.
 
         Args:
-            model_name: spaCy model to use (default: "en_core_web_sm")
-            entity_types: List of spaCy entity types to consider as references
+            model: Name of a spaCy model, or path of a trained one (default:
+                   "en_core_web_sm")
+            entity_types: List of spaCy entity types to consider as toponyms
                           (default: ["FAC", "GPE", "LOC"])
         """
+        model = str(model)
+
         # Initialize parent with the parameters
-        super().__init__(model_name=model_name, entity_types=entity_types)
+        super().__init__(model=model, entity_types=sorted(entity_types))
 
         # Store instance attributes directly from parameters
-        self.model_name = model_name
+        self.model = model
         # Convert entity_types to set for efficient lookups
         self.entity_types = set(entity_types)
 
@@ -55,12 +64,12 @@ class SpacyRecognizer(Recognizer):
         """
         # Try to load spaCy model, download if not available
         try:
-            nlp = spacy.load(self.model_name)
+            nlp = spacy.load(self.model)
         except OSError:
             # Model not found, download it
-            print(f"Downloading spaCy model '{self.model_name}'...")
-            spacy.cli.download(self.model_name)
-            nlp = spacy.load(self.model_name)
+            print(f"Downloading spaCy model '{self.model}'...")
+            spacy.cli.download(self.model)
+            nlp = spacy.load(self.model)
 
         # Remove non-NER components to optimize performance
         pipe_components = [
@@ -73,40 +82,56 @@ class SpacyRecognizer(Recognizer):
             nlp.remove_pipe(pipe_name)
         return nlp
 
-    def predict(self, texts: List[str]) -> List[Union[List[Tuple[int, int]], None]]:
+    def predict(self, texts: Sequence[str]) -> List[List[Toponym]]:
         """
-        Identify references (location entities) in multiple document texts using spaCy.
+        Find the toponyms in each text.
 
         Args:
-            texts: List of document text strings to process
+            texts: The texts
 
         Returns:
-            A list where each element corresponds to one document at the same index in the
-            input list. Each element is either a list of (start, end) tuples containing
-            positions of references found in the document, or None if predictions are not
-            available for that document.
+            One list of toponyms per text, with the entity type spaCy assigned
+            in the metadata as ``entity_type``
         """
-        results = []
+        texts = check_texts(texts)
+        normalized_texts = [NormalizedText(text) for text in texts]
 
-        # Process documents in batches using spaCy's nlp.pipe for efficiency
-        docs = list(self.nlp.pipe(texts))
+        # Process all texts together, which lets spaCy batch them
+        docs = self.nlp.pipe(normalized.text for normalized in normalized_texts)
 
-        # Extract reference offsets for each document
-        for doc in docs:
-            # Find all entities that match our entity types of interest
-            references = [
-                (ent.start_char, ent.end_char)
+        return [
+            [
+                self._create_toponym(text, normalized, ent)
                 for ent in doc.ents
                 if ent.label_ in self.entity_types
             ]
-            results.append(references)
+            for text, normalized, doc in zip(texts, normalized_texts, docs)
+        ]
 
-        return results
+    def _create_toponym(
+        self, text: str, normalized: NormalizedText, ent: spacy.tokens.Span
+    ) -> Toponym:
+        """
+        Create a toponym from a spaCy entity.
+
+        Args:
+            text: The text as the user gave it
+            normalized: The text spaCy processed
+            ent: The entity
+
+        Returns:
+            Toponym with positions in the user's text
+        """
+        start = normalized.to_original(ent.start_char)
+        end = normalized.to_original(ent.end_char)
+        metadata = {"entity_type": ent.label_}
+        return Toponym(text[start:end], start, end, metadata=metadata)
 
     def fit(
         self,
-        texts: List[str],
-        references: List[List[Tuple[int, int]]],
+        texts: Sequence[str],
+        toponyms: Sequence[Sequence[Toponym]],
+        *,
         output_path: Union[str, Path],
         epochs: int = 10,
         batch_size: int = 8,
@@ -114,13 +139,14 @@ class SpacyRecognizer(Recognizer):
         learning_rate: float = 0.001,
     ) -> None:
         """
-        Fine-tune the spaCy NER model using documents with reference annotations.
-        This method gathers all references from the provided documents and uses them
-        to create training examples for fine-tuning the underlying spaCy NER model.
+        Fine-tune the spaCy model on texts with annotated toponyms.
+
+        Texts without toponyms teach the model what is not a place name. Afterwards,
+        the recognizer uses the trained model, and ``model`` is its path.
 
         Args:
-            texts: List of document text strings
-            references: List of lists of (start, end) position tuples
+            texts: The texts to train on
+            toponyms: The toponyms in each text
             output_path: Directory path to save the fine-tuned model
             epochs: Number of training epochs (default: 10)
             batch_size: Training batch size (default: 8)
@@ -128,16 +154,23 @@ class SpacyRecognizer(Recognizer):
             learning_rate: Learning rate for training (default: 0.001)
 
         Raises:
-            ValueError: If no training examples can be created from the provided documents
+            ValueError: If there is nothing to train on, or if a toponym does not
+                fit its text
         """
-        print("Preparing training data from reference annotations...")
+        print("Preparing training data...")
 
         # Prepare training data
-        examples = self._prepare_training_data(texts, references)
+        texts, toponyms = check_input(texts, toponyms)
+        examples = self._prepare_training_data(texts, toponyms)
 
         if not examples:
-            raise ValueError(
-                "No training examples found. Ensure documents contain reference annotations."
+            raise ValueError("No training examples found. Ensure there are texts.")
+
+        if not any(toponyms):
+            warnings.warn(
+                "None of the texts contains a toponym. A model trained on such texts "
+                "alone tends to stop finding any.",
+                stacklevel=2,
             )
 
         print(f"Created {len(examples)} training examples")
@@ -164,6 +197,9 @@ class SpacyRecognizer(Recognizer):
         Path(output_path).mkdir(parents=True, exist_ok=True)
         self.nlp.to_disk(output_path)
 
+        # From now on, this is the model the recognizer uses
+        self.model = self.config["model"] = str(output_path)
+
         print(f"Model fine-tuning completed and saved to: {output_path}")
 
     def _get_distilled_label(
@@ -173,8 +209,8 @@ class SpacyRecognizer(Recognizer):
         Efficiently find the best geographical entity label using spaCy's char_span.
 
         Args:
-            start: Start character position of the reference span
-            end: End character position of the reference span
+            start: Start character position of the toponym
+            end: End character position of the toponym
             base_doc: spaCy Doc processed by the frozen base model
 
         Returns:
@@ -197,15 +233,18 @@ class SpacyRecognizer(Recognizer):
         return "LOC"  # Default fallback
 
     def _prepare_training_data(
-        self, texts: List[str], references: List[List[Tuple[int, int]]]
+        self,
+        texts: Sequence[str],
+        toponyms: Sequence[Sequence[Toponym]],
     ) -> List[Example]:
         """
-        Convert documents with reference annotations to spaCy training format.
-        Uses label distillation to assign each span the label the base model would choose.
+        Convert annotated texts to spaCy's training format.
+
+        Each toponym gets the label the base model would choose for it.
 
         Args:
-            texts: List of document text strings
-            references: List of lists of (start, end) position tuples
+            texts: The texts
+            toponyms: The toponyms in each text
 
         Returns:
             List of spaCy Example objects for training
@@ -215,23 +254,24 @@ class SpacyRecognizer(Recognizer):
 
         examples = []
 
-        for text, doc_references in zip(texts, references):
+        for text, text_toponyms in zip(texts, toponyms, strict=True):
+            normalized = NormalizedText(text)
+
             # Create spaCy doc from text (for training)
-            doc = self.nlp.make_doc(text)
+            doc = self.nlp.make_doc(normalized.text)
 
-            # Process document with frozen base model for label distillation
-            base_doc = base_nlp(text)
+            # Process text with frozen base model for label distillation, which is
+            # only needed if there is something to label
+            base_doc = base_nlp(normalized.text) if text_toponyms else None
 
-            # Extract entities from references with distilled labels
-            entities = []
-            for start, end in doc_references:
-                # Get distilled label from base model
-                entity_label = self._get_distilled_label(start, end, base_doc)
-                entities.append((start, end, entity_label))
+            # Create entities from toponyms with distilled labels
+            entities: List[Tuple[int, int, str]] = []
+            for toponym in text_toponyms:
+                start = normalized.from_original(toponym.start)
+                end = normalized.from_original(toponym.end)
+                label = self._get_distilled_label(start, end, base_doc)
+                entities.append((start, end, label))
 
-            # Create training example
-            entity_dict = {"entities": entities}
-            example = Example.from_dict(doc, entity_dict)
-            examples.append(example)
+            examples.append(Example.from_dict(doc, {"entities": entities}))
 
         return examples

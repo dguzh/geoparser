@@ -1,8 +1,7 @@
 Geoparser
 =========
 
-.. automodule:: geoparser.geoparser.geoparser
+.. automodule:: geoparser.geoparser
    :members:
    :undoc-members:
    :show-inheritance:
-

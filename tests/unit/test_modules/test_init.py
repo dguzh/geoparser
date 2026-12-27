@@ -39,3 +39,17 @@ class TestModulesLazyLoading:
             AttributeError, match="has no attribute 'NonExistentModule'"
         ):
             _ = geoparser.modules.NonExistentModule
+
+    def test_star_import_includes_the_built_in_modules(self):
+        """An import of everything is common in notebooks."""
+        names = {}
+        exec("from geoparser.modules import *", names)
+
+        assert {"SpacyRecognizer", "SentenceTransformerResolver"} <= names.keys()
+
+    def test_exports_the_base_classes(self):
+        """The base classes for custom modules are available without a detour."""
+        from geoparser.modules import Recognizer, Resolver
+
+        assert Recognizer.__name__ == "Recognizer"
+        assert Resolver.__name__ == "Resolver"

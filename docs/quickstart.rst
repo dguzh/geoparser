@@ -14,22 +14,22 @@ A geoparser is made of two modules that you provide explicitly: a **recognizer**
 
 .. code-block:: python
 
-   from geoparser import Geoparser
+   from geoparser import Gazetteer, Geoparser
    from geoparser.modules import SentenceTransformerResolver, SpacyRecognizer
 
    geoparser = Geoparser(
        recognizer=SpacyRecognizer(),
-       resolver=SentenceTransformerResolver(gazetteer_name="geonames"),
+       resolver=SentenceTransformerResolver(gazetteer=Gazetteer("geonames")),
    )
 
-Both arguments are required, and there are no defaults: omitting either raises a ``TypeError``. You can pass ``None`` to skip a stage — ``resolver=None`` gives you recognition only — but that has to be said explicitly.
+Both modules are required, and there are no defaults. If you only need one of the two stages, you do not need a ``Geoparser``: call the module directly, as shown in :doc:`guides/modules`.
 
 The first time you run this it downloads the models the two modules need, printing something like ``Downloading spaCy model 'en_core_web_sm'...``. That happens once. The modules chosen here are the fast ones, tuned for English and favouring speed over accuracy; :ref:`quickstart-customizing` below covers the alternatives.
 
 Parsing a Text
 --------------
 
-Give ``parse()`` a text and it returns a **document**: the text, plus the place names found in it.
+Give ``parse()`` a text and it returns a **document**: the text and its **annotations**, one for each place name that was found.
 
 .. code-block:: python
 
@@ -41,72 +41,63 @@ Give ``parse()`` a text and it returns a **document**: the text, plus the place 
    )
 
    document = geoparser.parse(text)
-   print(f"{len(document.toponyms)} toponyms found")
+   print(f"{len(document.annotations)} place names found")
 
 .. code-block:: text
 
-   4 toponyms found
+   4 place names found
 
 A paragraph rather than a sentence, deliberately. The resolver decides between places of the same name by reading the words around them, so it works markedly better on a few sentences of connected prose than on a lone short sentence — see :ref:`quickstart-context`.
 
 Reading the Results
 -------------------
 
-Each toponym knows what it says and where it sits in the text:
+Each annotation has two parts: a **toponym**, which is the name as it stands in the text, and a **feature**, which is the place it refers to. A loop gives you both:
 
 .. code-block:: python
 
-   for toponym in document.toponyms:
-       print(f"{toponym.text!r} at characters {toponym.start}-{toponym.end}")
-
-.. code-block:: text
-
-   'England' at characters 43-50
-   'Manchester' at characters 95-105
-   'Leeds' at characters 110-115
-   'Sheffield' at characters 181-190
-
-The offsets index into ``document.text``, so ``document.text[toponym.start:toponym.end]`` is the toponym itself, and a wider slice gives you the text around it.
-
-The geographic information is on ``toponym.location``:
-
-.. code-block:: python
-
-   for toponym in document.toponyms:
-       location = toponym.location
+   for toponym, feature in document.annotations:
        print(f"{toponym.text}:")
-       print(f"  Name:        {location.data.get('name')}")
-       print(f"  Type:        {location.data.get('feature_name')}")
-       print(f"  Coordinates: {location.data.get('latitude')}, {location.data.get('longitude')}")
+       print(f"  Characters:  {toponym.start}-{toponym.end}")
+       print(f"  Name:        {feature.data.get('name')}")
+       print(f"  Type:        {feature.data.get('feature_name')}")
+       print(f"  Coordinates: {feature.data.get('latitude')}, {feature.data.get('longitude')}")
 
 .. code-block:: text
 
    England:
+     Characters:  43-50
      Name:        England
      Type:        first-order administrative division
      Coordinates: 52.16045, -0.70312
    Manchester:
+     Characters:  95-105
      Name:        Manchester
      Type:        seat of a second-order administrative division
      Coordinates: 53.48095, -2.23743
    Leeds:
+     Characters:  110-115
      Name:        Leeds
      Type:        seat of a second-order administrative division
      Coordinates: 53.79648, -1.54785
    Sheffield:
+     Characters:  181-190
      Name:        Sheffield
      Type:        seat of a second-order administrative division
      Coordinates: 53.38297, -1.4659
 
-``location`` is a **feature**: one entry in the gazetteer. Its ``data`` is a dictionary of whatever that gazetteer records, which varies between gazetteers and even between sources inside one gazetteer — so read it with ``.get()`` rather than ``data["name"]``. :doc:`guides/results` goes through all three objects and their attributes in full.
+A toponym knows where it sits in the text. ``start`` and ``end`` index into ``document.text``, so ``document.text[toponym.start:toponym.end]`` is the name itself, and a wider slice gives you the text around it.
 
-Note that the gazetteer's name for a place need not be the name in the text. Ask the same pipeline about Vienna and the feature comes back as ``Wien``. If you want to group or count places, use ``location.identifier`` — the gazetteer's stable id for that place, ``2643123`` for Manchester — because names are ambiguous and identifiers are not.
+A feature is one entry in the gazetteer. Its ``data`` is a dictionary of whatever that gazetteer records, which varies between gazetteers and even between sources inside one gazetteer — so read it with ``.get()`` rather than ``data["name"]``. :doc:`guides/results` goes through all of these objects and their attributes in full.
+
+Note that the gazetteer's name for a place need not be the name in the text. Ask the same pipeline about Germany and the feature is called ``Federal Republic of Germany``. If you want to group or count places, use ``feature.identifier`` — the gazetteer's stable id for that place, ``2643123`` for Manchester — because names are ambiguous and identifiers are not.
 
 A feature also carries a ``geometry``, a Shapely object you can map or measure:
 
 .. code-block:: python
 
-   point = document.toponyms[1].location.geometry
+   toponym, feature = document.annotations[1]
+   point = feature.geometry
    print(point, point.x, point.y)
 
 .. code-block:: text
@@ -129,11 +120,11 @@ The code above works only because every name resolved and every attribute was pr
 
    document = geoparser.parse(text)
 
-   for toponym in document.toponyms:
-       if toponym.location is None:
+   for toponym, feature in document.annotations:
+       if not feature:
            print(f"{toponym.text}: not resolved")
        else:
-           print(f"{toponym.text}: {toponym.location.data.get('name')}")
+           print(f"{toponym.text}: {feature.data.get('name')}")
 
 .. code-block:: text
 
@@ -142,15 +133,17 @@ The code above works only because every name resolved and every attribute was pr
    Atlantic: Atlantic Ocean
    Antarctica: Antarctica
 
-``location`` is ``None`` when a name was recognized but not resolved, as happened to South Georgia here. There are two reasons this can happen: the place may be absent from the gazetteer, or no candidate may have passed the resolver's similarity threshold. Either way, check for ``None`` before reading attributes.
+Every toponym has a feature, even if the gazetteer does not contain the place. The feature then says that there is no entry, which you can check with ``if not feature``.
+
+Like every answer of a resolver, this is a prediction, and it can be wrong. For South Georgia it is: GeoNames does contain the island, but its similarity to the context stayed just below the resolver's threshold. :ref:`quickstart-customizing` shows how to lower it.
 
 Individual attributes go missing too, independently of that:
 
 .. code-block:: python
 
-   for toponym in document.toponyms:
-       if toponym.location:
-           print(f"{toponym.text}: {toponym.location.data.get('country_name')!r}")
+   for toponym, feature in document.annotations:
+       if feature:
+           print(f"{toponym.text}: {feature.data.get('country_name')!r}")
 
 .. code-block:: text
 
@@ -158,7 +151,7 @@ Individual attributes go missing too, independently of that:
    Atlantic: None
    Antarctica: None
 
-An ocean and a continent are in no country, so ``country_name`` is simply absent for them. The same applies to ``geometry``, which is ``None`` for places a gazetteer records by name without locating. Reading attributes with ``.get()``, and checking ``location`` for ``None``, is therefore the normal way to work with results.
+An ocean and a continent are in no country, so ``country_name`` is simply absent for them. The same applies to ``geometry``, which is ``None`` for places a gazetteer records by name without locating. Checking the feature, and reading attributes with ``.get()``, is therefore the normal way to work with results.
 
 Parsing Several Texts
 ---------------------
@@ -177,8 +170,8 @@ Parsing Several Texts
 
    for i, document in enumerate(documents, start=1):
        print(f"Document {i}:")
-       for toponym in document.toponyms:
-           name = toponym.location.data.get("name") if toponym.location else "unresolved"
+       for toponym, feature in document.annotations:
+           name = feature.data.get("name") if feature else "unresolved"
            print(f"  {toponym.text} -> {name}")
 
 .. code-block:: text
@@ -188,7 +181,7 @@ Parsing Several Texts
      Mombasa -> Mombasa
    Document 2:
      Salzburg -> Salzburg
-     Vienna -> Wien
+     Vienna -> Vienna
    Document 3:
      Zurich -> Zürich
      Geneva -> Geneva
@@ -201,7 +194,7 @@ The result mirrors the input: pass a string and you get one document, pass a lis
    for text, document in zip(texts, documents):
        ...
 
-For larger or longer-lived work, identifiers are a sturdier link than position — see :doc:`guides/projects`.
+For a corpus too large to hold in memory, ``pipe()`` does the same one batch at a time — see :doc:`guides/large-corpora`.
 
 .. _quickstart-context:
 
@@ -253,15 +246,15 @@ Both modules take parameters, which is how you adapt the pipeline to your own ma
 
 .. code-block:: python
 
-   from geoparser import Geoparser
+   from geoparser import Gazetteer, Geoparser
    from geoparser.modules import SentenceTransformerResolver, SpacyRecognizer
 
    geoparser = Geoparser(
        # A larger, more accurate spaCy model
-       recognizer=SpacyRecognizer(model_name="en_core_web_trf"),
+       recognizer=SpacyRecognizer(model="en_core_web_trf"),
        # A different gazetteer, and a lower confidence threshold
        resolver=SentenceTransformerResolver(
-           gazetteer_name="swissnames3d",
+           gazetteer=Gazetteer("swissnames3d"),
            min_similarity=0.5,
        ),
    )
@@ -270,7 +263,7 @@ Both modules take parameters, which is how you adapt the pipeline to your own ma
 
 Two parameters have the largest effect on how much gets recognized and resolved:
 
-- ``model_name`` on the recognizer. The default ``en_core_web_sm`` is trained on contemporary English news text. On historical, literary, or non-English material it can miss most place names, and nothing downstream can recover a name that was never found. A larger model, or one for your language, usually helps. ``en_core_web_trf`` and the other transformer models are downloaded the first time they are used.
+- ``model`` on the recognizer. The default ``en_core_web_sm`` is trained on contemporary English news text. On historical, literary, or non-English material it can miss most place names, and nothing downstream can recover a name that was never found. A larger model, or one for your language, usually helps. ``en_core_web_trf`` and the other transformer models are downloaded the first time they are used.
 - ``min_similarity`` on the resolver, default ``0.6``. It is how confident the resolver must be before committing. Lower it to resolve more and risk more mistakes; raise it for the opposite. The default is calibrated for English news text against GeoNames, so other material generally wants a lower value.
 
 :doc:`guides/modules` covers every parameter, the second pre-trained resolver model, and how to write modules of your own.
@@ -278,14 +271,25 @@ Two parameters have the largest effect on how much gets recognized and resolved:
 Keeping the Results
 -------------------
 
-``parse()`` throws its work away once it returns. To keep it:
+``parse()`` returns documents, but does not save them. To keep them, save them to a file, and load them whenever you need them:
 
 .. code-block:: python
 
-   document = geoparser.parse("Berlin is the capital of Germany.", save=True)
+   from geoparser.io import load_documents, save_documents
 
-.. code-block:: text
+   save_documents(documents, "results.jsonl")
 
-   Results saved under project name: a1b2c3d4
+   documents = load_documents("results.jsonl")
 
-The printed name is how you get back to those results later, with ``Project("a1b2c3d4")``. When you know in advance that you want to keep something, it is better to create a project with a name you chose — see :doc:`guides/projects`.
+To work with the results in other programs, turn them into a table or a map:
+
+.. code-block:: python
+
+   from geoparser.io import to_dataframe, to_geojson
+
+   frame = to_dataframe(documents)
+   frame.to_csv("toponyms.csv", index=False)
+
+   to_geojson(documents, "places.geojson")
+
+:doc:`guides/saving` covers all of this in full.

@@ -1,6 +1,6 @@
 [tool.poetry]
 name = "geoparser"
-version = "0.6.3"
+version = "0.7.0"
 description = "A customizable geoparsing library for unstructured text"
 authors = ["Diego Gomes <diego.gomes@uzh.ch>"]
 readme = "README.md"
@@ -21,6 +21,7 @@ datasets = "^5.0.0"
 duckdb = "^1.5.4"
 fastapi = "^0.121.0"
 markupsafe = "^3.0.3"
+pandas = ">=2.3,<4.0"
 pydantic = "^2.12.3"
 pyproj = "^3.7.1"
 python-multipart = "^0.0.20"

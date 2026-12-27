@@ -45,7 +45,7 @@ poetry run autoflake --remove-all-unused-imports --in-place --recursive --exclud
 Tests live under `tests/` and are organized as:
 
 - `tests/unit/` — fast, isolated tests (usually mocked)
-- `tests/integration/` — exercises real components together (models, DB, gazetteers)
+- `tests/integration/` — exercises real components together (models, gazetteers)
 - `tests/e2e/` — full pipeline tests
 
 Markers `unit`, `integration`, and `e2e` are defined in `tests/pytest.ini`.
