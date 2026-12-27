@@ -1,5 +1,17 @@
+import math
+from collections import Counter, defaultdict
 from pathlib import Path
-from typing import Dict, List, Optional, Sequence, Tuple, Union
+from typing import (
+    Any,
+    Dict,
+    List,
+    Mapping,
+    NamedTuple,
+    Optional,
+    Sequence,
+    Tuple,
+    Union,
+)
 
 import spacy
 import torch
@@ -22,14 +34,29 @@ from geoparser.toponym import Toponym
 logging.set_verbosity_error()
 
 
+class _Prior(NamedTuple):
+    """
+    What speaks for a candidate regardless of the context of a toponym.
+
+    Attributes:
+        population: The candidate's population, or 0 if unknown
+        region: The outermost region the candidate is in, or None if unknown
+    """
+
+    population: float
+    region: Optional[str]
+
+
 class SentenceTransformerResolver(Resolver):
     """
     A resolver that compares the context of a toponym to descriptions of candidates.
 
     The resolver searches the gazetteer for candidate features, generates a description
-    for each of them, embeds the descriptions and the text around the toponym with a
-    SentenceTransformer model, and picks the candidate with the highest cosine similarity.
-    It is in the feature's metadata as ``similarity``.
+    for each of them, and embeds the descriptions and the text around the toponym with a
+    SentenceTransformer model. The score of a candidate is the cosine similarity of the
+    two, plus a bonus for its population and one for being in the same region as other
+    places in the text. The candidate with the highest score is chosen. Its similarity
+    and score are in the feature's metadata as ``similarity`` and ``score``.
     """
 
     # Gazetteer-specific attribute mappings for location descriptions
@@ -40,6 +67,7 @@ class SentenceTransformerResolver(Resolver):
             "level1": "country_name",
             "level2": "admin1_name",
             "level3": "admin2_name",
+            "population": "population",
         },
         "geonames-cities": {
             "name": "name",
@@ -47,7 +75,10 @@ class SentenceTransformerResolver(Resolver):
             "level1": "country_name",
             "level2": "admin1_name",
             "level3": "admin2_name",
+            "population": "population",
         },
+        # Only the boundaries of municipalities, districts, and cantons have a
+        # population here, so a bonus would favor them over the towns themselves
         "swissnames3d": {
             "name": "NAME",
             "type": "OBJEKTART",
@@ -67,8 +98,10 @@ class SentenceTransformerResolver(Resolver):
         *,
         model: Union[str, Path] = "dguzh/geo-all-MiniLM-L6-v2",
         gazetteer: Optional[Gazetteer] = None,
-        min_similarity: float = 0.6,
-        max_tiers: int = 3,
+        min_similarity: float = 0.55,
+        max_tiers: int = 1,
+        population_weight: float = 0.02,
+        region_weight: float = 0.2,
         attribute_map: dict = None,
     ):
         """
@@ -79,12 +112,20 @@ class SentenceTransformerResolver(Resolver):
                    trained one
             gazetteer: Gazetteer to search. GeoNames if not given, which the default
                        model was fine-tuned on.
-            min_similarity: Minimum similarity threshold to stop candidate generation
+            min_similarity: Minimum score a candidate needs to be chosen. Without
+                            bonuses, the score is the similarity.
             max_tiers: Maximum number of tiers to expand through search methods
+            population_weight: Bonus for every tenfold increase of a candidate's
+                               population. 0 turns it off.
+            region_weight: Bonus for a candidate if all other places in the text are
+                           in its region, and proportionally less if only some are.
+                           0 turns it off.
             attribute_map: Optional custom attribute mapping for gazetteer.
                           If None, will look up the gazetteer's name in GAZETTEER_ATTRIBUTE_MAP.
                           If provided, will be used directly.
-                          Should have keys: "name", "type", "level1", "level2", "level3"
+                          Should have keys: "name", "type", "level1", "level2", "level3".
+                          The optional key "population" is needed for that bonus, and
+                          "level1" is the region of the other one.
 
         Raises:
             TypeError: If the gazetteer is given by its name
@@ -107,6 +148,8 @@ class SentenceTransformerResolver(Resolver):
             gazetteer=gazetteer,
             min_similarity=min_similarity,
             max_tiers=max_tiers,
+            population_weight=population_weight,
+            region_weight=region_weight,
             attribute_map=attribute_map,
         )
 
@@ -115,6 +158,8 @@ class SentenceTransformerResolver(Resolver):
         self.gazetteer = gazetteer
         self.min_similarity = min_similarity
         self.max_tiers = max_tiers
+        self.population_weight = population_weight
+        self.region_weight = region_weight
 
         # Validate and set attribute map
         self.attribute_map = self._validate_and_set_attribute_map(
@@ -132,11 +177,15 @@ class SentenceTransformerResolver(Resolver):
         self.doc_tokens: Dict[str, int] = {}  # text -> token count
         self.doc_objects: Dict[str, spacy.tokens.Doc] = {}  # text -> spaCy doc object
 
+        # Cache for search results, as names are repeated and texts resolved twice
+        self.searches: Dict[Tuple[str, str, int], List[Feature]] = {}
+
         # Caches for embeddings to avoid recomputation
         self.context_embeddings: Dict[str, torch.Tensor] = {}  # context -> embedding
         self.candidate_embeddings: Dict[str, torch.Tensor] = (
             {}
         )  # identifier -> embedding
+        self.priors: Dict[str, _Prior] = {}  # identifier -> prior
 
     def _validate_and_set_attribute_map(
         self, gazetteer_name: str, attribute_map: dict = None
@@ -193,15 +242,17 @@ class SentenceTransformerResolver(Resolver):
         Find the feature each toponym refers to.
 
         Starts with restrictive search methods and progressively expands to less
-        restrictive ones, until a candidate is similar enough to the toponym's context.
+        restrictive ones, until the score of a candidate is high enough. The bonus for
+        the region depends on the other places in the text, so all toponyms are
+        resolved without it first, and then again with it.
 
         Args:
             texts: The texts
             toponyms: The toponyms in each text
 
         Returns:
-            One feature per toponym, with the similarity in the metadata as ``similarity``.
-            A feature with the identifier None if no candidate was similar enough.
+            One feature per toponym, with ``similarity`` and ``score`` in the metadata.
+            A feature with the identifier None if no candidate had a high enough score.
 
         Raises:
             TypeError: If something else than texts and toponyms is passed
@@ -219,6 +270,43 @@ class SentenceTransformerResolver(Resolver):
         # Step 2: Embed all contexts
         self._embed_contexts(contexts)
 
+        # Step 3: Find the best candidates
+        results = self._resolve(toponyms, contexts)
+
+        # Step 4: Do it again, now that the regions of the other places are known
+        if self.region_weight:
+            region_shares = self._calculate_region_shares(toponyms, results)
+            results = self._resolve(toponyms, contexts, region_shares)
+
+        self._forget_texts()
+
+        # For what is still unresolved, predict that the gazetteer has no entry
+        return [
+            [
+                Feature(self.gazetteer.name, None) if result is None else result
+                for result in text_results
+            ]
+            for text_results in results
+        ]
+
+    def _resolve(
+        self,
+        toponyms: List[List[Toponym]],
+        contexts: List[List[str]],
+        region_shares: Optional[List[List[Mapping[str, float]]]] = None,
+    ) -> List[List[Optional[Feature]]]:
+        """
+        Search for candidates until one of them has a high enough score.
+
+        Args:
+            toponyms: The toponyms in each text
+            contexts: The context of each toponym
+            region_shares: For each toponym, the share of the other places that are in
+                a region. No bonus for the region if not given.
+
+        Returns:
+            The best candidate for each toponym, or None if no score was high enough
+        """
         # Initialize tracking structures (nested by text)
         results = [[None for _ in text_toponyms] for text_toponyms in toponyms]
         candidates = [[[] for _ in text_toponyms] for text_toponyms in toponyms]
@@ -238,16 +326,14 @@ class SentenceTransformerResolver(Resolver):
                 if method == "exact" and tiers > 1:
                     continue
 
-                # Step 3: Gather candidates for unresolved toponyms
+                # Gather candidates for unresolved toponyms
                 self._gather_candidates(toponyms, candidates, results, method, tiers)
 
-                # Step 4: Embed new candidates
+                # Embed new candidates
                 self._embed_candidates(candidates, results)
 
-                # Step 5: Evaluate candidates and update results
-                self._evaluate_candidates(
-                    contexts, candidates, results, self.min_similarity
-                )
+                # Evaluate candidates and update results
+                self._evaluate_candidates(contexts, candidates, results, region_shares)
 
                 # If all toponyms are resolved, we can stop
                 if all(
@@ -261,16 +347,63 @@ class SentenceTransformerResolver(Resolver):
             ):
                 break
 
-        self._forget_texts()
+        return results
 
-        # For what is still unresolved, predict that the gazetteer has no entry
-        return [
-            [
-                Feature(self.gazetteer.name, None) if result is None else result
-                for result in text_results
-            ]
-            for text_results in results
-        ]
+    def _calculate_region_shares(
+        self,
+        toponyms: List[List[Toponym]],
+        results: List[List[Optional[Feature]]],
+    ) -> List[List[Dict[str, float]]]:
+        """
+        Calculate how the other places in a text are distributed over regions.
+
+        Every name counts once, however often it is repeated. A name whose mentions
+        are resolved to several regions counts for each of them in proportion. The
+        name of a toponym does not count for the toponym itself, so that it cannot
+        confirm its own result.
+
+        Args:
+            toponyms: The toponyms in each text
+            results: The place found for each toponym, or None
+
+        Returns:
+            For each toponym, the share of the other names that are in a region
+        """
+        region_shares = []
+        for text_toponyms, text_results in zip(toponyms, results):
+            names = [toponym.text.casefold() for toponym in text_toponyms]
+
+            # Regions of each resolved name, None for places outside of any region
+            regions: Dict[str, Counter] = defaultdict(Counter)
+            for name, result in zip(names, text_results):
+                if result is not None:
+                    regions[name][self.priors[result.identifier].region] += 1
+            shares = {
+                name: {
+                    region: count / sum(counts.values())
+                    for region, count in counts.items()
+                    if region is not None
+                }
+                for name, counts in regions.items()
+            }
+
+            totals: Dict[str, float] = defaultdict(float)
+            for name_shares in shares.values():
+                for region, share in name_shares.items():
+                    totals[region] += share
+
+            # Repeated names have the same shares
+            text_shares = {}
+            for name in set(names):
+                own = shares.get(name, {})
+                others = len(shares) - (name in shares)
+                text_shares[name] = {
+                    region: (total - own.get(region, 0)) / others
+                    for region, total in totals.items()
+                    if others
+                }
+            region_shares.append([text_shares[name] for name in names])
+        return region_shares
 
     def _forget_texts(self) -> None:
         """
@@ -282,6 +415,7 @@ class SentenceTransformerResolver(Resolver):
         self.doc_tokens.clear()
         self.doc_objects.clear()
         self.context_embeddings.clear()
+        self.searches.clear()
 
     def _normalize(
         self,
@@ -397,9 +531,12 @@ class SentenceTransformerResolver(Resolver):
                     continue
 
                 # Search for new candidates and merge with existing ones, avoiding duplicates
-                new_candidates = self.gazetteer.search(
-                    toponym.text, method, tiers=tiers
-                )
+                search = (toponym.text, method, tiers)
+                if search not in self.searches:
+                    self.searches[search] = self.gazetteer.search(
+                        toponym.text, method, tiers=tiers
+                    )
+                new_candidates = self.searches[search]
                 existing = {candidate.identifier for candidate in candidate_list}
                 candidate_list.extend(
                     candidate
@@ -456,13 +593,39 @@ class SentenceTransformerResolver(Resolver):
             # Store embeddings in cache
             for candidate, embedding in zip(candidates_list, embeddings):
                 self.candidate_embeddings[candidate.identifier] = embedding
+                self.priors[candidate.identifier] = self._determine_prior(candidate)
+
+    def _determine_prior(self, candidate: Feature) -> _Prior:
+        """
+        Read what the gazetteer says about the population and region of a candidate.
+
+        Args:
+            candidate: Feature object
+
+        Returns:
+            The population and the region. Without a usable value, the population is
+            0 and the region None.
+        """
+        try:
+            population = float(self._get_attribute(candidate, "population"))
+        except (TypeError, ValueError):
+            population = 0.0
+        if not 0 < population < math.inf:
+            population = 0.0
+
+        region = self._get_attribute(candidate, "level1")
+        return _Prior(population, str(region) if region else None)
+
+    def _get_attribute(self, candidate: Feature, key: str) -> Any:
+        """Return the value of a mapped attribute, or None if there is none."""
+        return candidate.data.get(self.attribute_map.get(key))
 
     def _evaluate_candidates(
         self,
         contexts: List[List[str]],
         candidates: List[List[List[Feature]]],
         results: List[List[Optional[Feature]]],
-        min_similarity: float = 0.0,
+        region_shares: Optional[List[List[Mapping[str, float]]]] = None,
     ) -> None:
         """
         Evaluate candidates against the contexts of toponyms and update results.
@@ -471,13 +634,17 @@ class SentenceTransformerResolver(Resolver):
             contexts: List of lists of context strings
             candidates: Nested list of candidate lists for each toponym
             results: Nested list of current results (modified in-place)
-            min_similarity: Minimum similarity threshold (default: 0.0)
+            region_shares: For each toponym, the share of the other places that are in
+                a region. No bonus for the region if not given.
         """
-        for text_contexts, text_candidates, text_results in zip(
-            contexts, candidates, results
+        if region_shares is None:
+            region_shares = [[{}] * len(text_contexts) for text_contexts in contexts]
+
+        for text_contexts, text_candidates, text_results, text_shares in zip(
+            contexts, candidates, results, region_shares
         ):
-            for index, (context, candidate_list, result) in enumerate(
-                zip(text_contexts, text_candidates, text_results)
+            for index, (context, candidate_list, result, shares) in enumerate(
+                zip(text_contexts, text_candidates, text_results, text_shares)
             ):
                 # Skip already resolved toponyms
                 if result is not None:
@@ -501,15 +668,25 @@ class SentenceTransformerResolver(Resolver):
                     context_embedding, candidate_embeddings
                 )
 
-                # Find best candidate
-                best_idx = max(range(len(similarities)), key=lambda j: similarities[j])
-                best_similarity = similarities[best_idx]
-                best_candidate = candidate_list[best_idx]
+                # Add the bonuses
+                priors = [self.priors[c.identifier] for c in candidate_list]
+                scores = [
+                    similarity
+                    + self.population_weight * math.log10(1 + prior.population)
+                    + self.region_weight * shares.get(prior.region, 0)
+                    for similarity, prior in zip(similarities, priors)
+                ]
 
-                # Check if similarity meets threshold
-                if best_similarity >= min_similarity:
-                    text_results[index] = best_candidate.with_metadata(
-                        {"similarity": best_similarity}
+                # Find best candidate
+                best_idx = max(range(len(scores)), key=lambda j: scores[j])
+
+                # Check if score meets threshold
+                if scores[best_idx] >= self.min_similarity:
+                    text_results[index] = candidate_list[best_idx].with_metadata(
+                        {
+                            "similarity": similarities[best_idx],
+                            "score": scores[best_idx],
+                        }
                     )
 
     def _extract_context(self, text: str, start: int, end: int) -> str:
