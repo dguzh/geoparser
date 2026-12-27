@@ -1,0 +1,69 @@
+name: Tests with the newest dependencies
+
+# The other tests use the versions in poetry.lock, so that a failure is always due
+# to a change in this repository. Users get the newest versions pyproject.toml
+# allows, though, and a release of one of them can break new installations while
+# all other tests pass. This workflow installs the library as they do.
+#
+# If it fails without a change here, compare the list of installed versions with
+# the one of the last run that passed.
+on:
+  schedule:
+    # Every Monday morning
+    - cron: '23 5 * * 1'
+  # A change of the limits is what this workflow is about. It is not required for
+  # merging.
+  pull_request:
+    paths:
+      - pyproject.toml
+      - .github/workflows/test-newest.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  pytest:
+    strategy:
+      fail-fast: false
+      # Many packages have dropped older Python versions, which therefore get
+      # other versions of them than newer ones
+      matrix:
+        python-version: ['3.10', '3.14']
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Set up Python ${{ matrix.python-version }}
+        uses: actions/setup-python@v7
+        with:
+          python-version: ${{ matrix.python-version }}
+
+      # torch pulls the full CUDA stack on Linux, which does not fit alongside
+      # the toolchains preinstalled on the runner image.
+      - name: Free up disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet
+          sudo rm -rf /opt/ghc
+          sudo rm -rf /usr/local/share/boost
+          sudo rm -rf /usr/share/swift
+          sudo rm -rf /usr/local/lib/android
+
+      - name: Install the library with the newest versions
+        run: pip install . "pytest>=8.4,<9" pytest-cov requests-mock
+
+      - name: List the installed versions
+        run: pip list
+
+      - name: Download the spaCy models
+        run: |
+          python -m spacy download en_core_web_sm
+          python -m spacy download xx_sent_ud_sm
+
+      - name: Run pytest
+        run: python -m pytest -v
