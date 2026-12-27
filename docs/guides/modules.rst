@@ -66,7 +66,7 @@ Built-in Resolvers
 SentenceTransformerResolver
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-The ``SentenceTransformerResolver`` uses transformer-based language models to disambiguate place names by comparing contextual embeddings. It extracts the context surrounding each place name, retrieves candidate locations from the gazetteer, generates textual descriptions of these candidates, and selects the candidate whose description most closely matches the context based on embedding cosine similarity.
+The ``SentenceTransformerResolver`` uses transformer-based language models to disambiguate place names by comparing contextual embeddings. It extracts the context surrounding each place name, retrieves candidate locations from the gazetteer, generates textual descriptions of these candidates, and selects the candidate whose description most closely matches the context based on embedding cosine similarity. Candidates with a large population, and those in the same region as other places in the text, get a small bonus.
 
 To use the SentenceTransformerResolver with default settings:
 
@@ -76,7 +76,7 @@ To use the SentenceTransformerResolver with default settings:
 
    resolver = SentenceTransformerResolver()
 
-The default configuration uses the ``dguzh/geo-all-MiniLM-L6-v2`` model with the ``geonames`` gazetteer, a minimum similarity threshold of 0.6, and expands through up to 3 tiers of increasingly broad search methods. You can customize any of these parameters:
+The default configuration uses the ``dguzh/geo-all-MiniLM-L6-v2`` model with the ``geonames`` gazetteer, a threshold of 0.55, and only the closest matches of each search method. You can customize any of these parameters:
 
 .. code-block:: python
 
@@ -87,17 +87,30 @@ The default configuration uses the ``dguzh/geo-all-MiniLM-L6-v2`` model with the
    resolver = SentenceTransformerResolver(
        model="dguzh/geo-all-distilroberta-v1",
        gazetteer=Gazetteer("swissnames3d"),
-       min_similarity=0.5,  # Accept more candidates
-       max_tiers=2  # Search through fewer tiers for faster processing
+       min_similarity=0.5,  # Accept less certain matches
+       region_weight=0.1  # Rely less on the other places in the text
    )
 
 The ``model`` parameter specifies which SentenceTransformer model to use for generating embeddings. The library provides two pre-trained models fine-tuned for toponym disambiguation: ``dguzh/geo-all-MiniLM-L6-v2`` offers fast processing with good accuracy, while ``dguzh/geo-all-distilroberta-v1`` provides higher accuracy at the cost of speed and memory. These models were trained on English news articles and work best with English text and the GeoNames gazetteer. For other languages or domains, you should train a custom model as described in the :doc:`training` guide.
 
 The ``gazetteer`` parameter is the gazetteer to search, which must be installed on your system. Without it, the resolver uses GeoNames, because that is what the default model was fine-tuned on. Each gazetteer has different coverage and attribute schemas, so make sure your application requirements match the gazetteer's capabilities.
 
-The ``min_similarity`` threshold controls how confident the resolver must be before accepting a match. Higher thresholds reduce false positives but may leave more toponyms unresolved. Lower thresholds resolve more toponyms but may introduce incorrect matches. If no candidate meets this threshold, the resolver predicts that the gazetteer has no entry for the toponym.
+The ``min_similarity`` threshold controls how confident the resolver must be before accepting a match. Higher thresholds reduce false positives but may leave more toponyms unresolved. Lower thresholds resolve more toponyms but may introduce incorrect matches. If no candidate meets this threshold, the resolver predicts that the gazetteer has no entry for the toponym. What is compared to the threshold is the score of a candidate, which is its similarity plus the two bonuses described below.
 
-The ``max_tiers`` parameter controls how aggressively the resolver searches for candidates. The resolver uses an iterative strategy starting with exact string matching and progressively relaxing to phrase matching, partial matching, and fuzzy matching. For each search method, it ranks results by relevance and groups them into tiers. The ``max_tiers`` parameter determines how many of these tiers to include—higher values mean the resolver expands its search to include more potential candidates, which can help resolve difficult toponyms but increases processing time.
+The ``population_weight`` and ``region_weight`` parameters control these bonuses, which cover what the comparison of texts does not:
+
+- ``population_weight`` is added for every tenfold increase in population. With the default of 0.02, a city of a million gets a bonus of 0.12 and a village of a thousand one of 0.06. If the context fits two places about equally well, the larger one is chosen.
+- ``region_weight`` is added if all other places in the text are in the same region as the candidate, and proportionally less if only some of them are. With the default of 0.2, a candidate in Italy gets 0.15 if three of four other places are in Italy. A name counts once, however often it is repeated. To know where the other places are, the resolver first resolves all toponyms without this bonus, and then again with it. It therefore needs to see a text as a whole, and has no effect if there is only one place in it.
+
+Set a weight to 0 to turn a bonus off, for example if your texts are about small places that share their name with a large one, or if they list places from all over the world:
+
+.. code-block:: python
+
+   resolver = SentenceTransformerResolver(population_weight=0, region_weight=0)
+
+The bonuses use what the gazetteer knows. The region is the country in GeoNames and the canton in SwissNames3D. The population is only used with GeoNames, because SwissNames3D does not record it for towns, but only for the municipalities, districts, and cantons around them. The default weights were chosen with GeoNames and English texts, so try out others if you use something else.
+
+The ``max_tiers`` parameter controls how aggressively the resolver searches for candidates. The resolver uses an iterative strategy starting with exact string matching and progressively relaxing to phrase matching, partial matching, and fuzzy matching. For each search method, it ranks results by relevance and groups them into tiers. The ``max_tiers`` parameter determines how many of these tiers to include. With the default of 1, only the names that match best are considered. Higher values help with names that the gazetteer spells very differently, but the resolver then goes on to less and less similar names until one of them fits the context, and may find Tallinn when the text says Turin. They also increase the processing time.
 
 The ``attribute_map`` parameter tells the resolver how to read the gazetteer's attributes. Before comparing a candidate place against the text, this resolver describes the candidate in words — "Paris (city) in Île-de-France, France" — and since every gazetteer names its attributes differently, it needs to be told which ones that sentence is built from. The resolver already knows the mapping for GeoNames and SwissNames3D, so it only has to be passed for a gazetteer of your own:
 
@@ -114,10 +127,11 @@ The ``attribute_map`` parameter tells the resolver how to read the gazetteer's a
            "level1": "country",
            "level2": "region",
            "level3": "district",
+           "population": "inhabitants",
        },
    )
 
-The values are keys of your gazetteer's ``data`` dictionary, and which keys exist is decided when the gazetteer is configured (see :ref:`custom-gazetteers`). ``name`` and ``type`` are both required. The administrative levels are optional, with ``level1`` the outermost enclosing place and ``level3`` the innermost; supply only as many as your data supports. A gazetteer of ancient places, for example, may have nothing above the Roman province a place falls in:
+The values are keys of your gazetteer's ``data`` dictionary, and which keys exist is decided when the gazetteer is configured (see :ref:`custom-gazetteers`). ``name`` and ``type`` are both required. The administrative levels are optional, with ``level1`` the outermost enclosing place and ``level3`` the innermost; supply only as many as your data supports. ``level1`` is also the region for the bonus. ``population`` is optional too and not part of the description. Without it, there is no bonus for the population. A gazetteer of ancient places, for example, may have nothing above the Roman province a place falls in:
 
 .. code-block:: python
 

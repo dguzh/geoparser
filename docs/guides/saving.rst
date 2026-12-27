@@ -137,7 +137,7 @@ You do not need to know what the file looks like to use it. If you want to read 
    {"text": "The summit was held in Geneva.",
     "annotations": [
       {"toponym": {"text": "Geneva", "start": 23, "end": 29, "metadata": {"entity_type": "GPE"}},
-       "feature": {"gazetteer": "geonames", "identifier": "2660646", "metadata": {"similarity": 0.81}}}
+       "feature": {"gazetteer": "geonames", "identifier": "2660646", "metadata": {"similarity": 0.81, "score": 0.92}}}
     ]}
 
 The structure and the names are the same as in Python: a document has annotations, and each annotation has a toponym and a feature. An unresolved toponym has a feature whose identifier is ``null``.
