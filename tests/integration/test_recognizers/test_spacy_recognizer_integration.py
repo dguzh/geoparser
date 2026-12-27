@@ -6,9 +6,82 @@ Tests SpacyRecognizer with real spaCy models, verifying actual NER capabilities.
 
 import pytest
 import spacy
+import torch
 
 from geoparser.modules.recognizers.spacy import SpacyRecognizer
 from geoparser.toponym import Toponym
+
+
+@pytest.fixture
+def tiny_transformer_model(tmp_path):
+    """
+    Save a spaCy model with the same components as en_core_web_trf.
+
+    Its transformer is tiny and untrained, so there is nothing to download, and
+    training it takes less than a second.
+    """
+    nlp = spacy.blank("en")
+    transformer = nlp.add_pipe(
+        "curated_transformer",
+        name="transformer",
+        config={
+            "model": {
+                "@architectures": "spacy-curated-transformers.BertTransformer.v1",
+                "vocab_size": 256,
+                "hidden_width": 16,
+                "intermediate_width": 32,
+                "num_attention_heads": 2,
+                "num_hidden_layers": 1,
+                "piece_encoder": {
+                    "@architectures": "spacy-curated-transformers.CharEncoder.v1"
+                },
+                "with_spans": {
+                    "@architectures": "spacy-curated-transformers.WithStridedSpans.v1"
+                },
+            }
+        },
+    )
+    pieces = ["[PAD]", "[CLS]", "[SEP]", "[UNK]", *map(chr, range(32, 127))]
+    transformer.model.get_ref("piece_encoder").attrs["vocab"] = {
+        piece: index for index, piece in enumerate(pieces)
+    }
+    ner = nlp.add_pipe(
+        "ner",
+        config={
+            "model": {
+                "@architectures": "spacy.TransitionBasedParser.v2",
+                "state_type": "ner",
+                "extra_state_tokens": False,
+                "hidden_width": 16,
+                "maxout_pieces": 1,
+                "use_upper": False,
+                "tok2vec": {
+                    "@architectures": (
+                        "spacy-curated-transformers.LastTransformerLayerListener.v1"
+                    ),
+                    "width": 16,
+                    "pooling": {"@layers": "reduce_mean.v1"},
+                },
+            }
+        },
+    )
+    ner.add_label("LOC")
+    nlp.initialize()
+    nlp.to_disk(tmp_path / "tiny_transformer")
+    return tmp_path / "tiny_transformer"
+
+
+def _transformer_weights(recognizer):
+    """Copy all weights of the transformer of a recognizer into one tensor."""
+    model = recognizer.nlp.get_pipe("transformer").model
+    return torch.cat(
+        [
+            parameter.detach().flatten().clone()
+            for node in model.walk()
+            for shim in node.shims
+            for parameter in shim._model.parameters()
+        ]
+    )
 
 
 @pytest.mark.integration
@@ -361,3 +434,48 @@ class TestSpacyRecognizerIntegration:
     def test_curated_transformer_factory_is_registered(self):
         """trf models need the curated_transformer factory shipped with geoparser."""
         assert spacy.blank("en").has_factory("curated_transformer")
+
+    def test_fit_trains_transformer_model(self, tiny_transformer_model, tmp_path):
+        """A model with a transformer can be trained, saved, loaded, and used."""
+        # Arrange
+        recognizer = SpacyRecognizer(model=tiny_transformer_model)
+        texts = ["The summit was held in Geneva.", "She bought three books."]
+        toponyms = [[Toponym("Geneva", 23, 29)], []]
+        weights = _transformer_weights(recognizer)
+
+        # Act - In the first step, only the untrained entity recognizer learns
+        recognizer.fit(texts, toponyms, output_path=tmp_path / "trained", epochs=5)
+        loaded = SpacyRecognizer(model=tmp_path / "trained")
+
+        # Assert
+        trained_weights = _transformer_weights(recognizer)
+        assert not torch.equal(trained_weights, weights)
+        assert torch.equal(_transformer_weights(loaded), trained_weights)
+        assert loaded.predict(texts) == recognizer.predict(texts)
+
+    def test_fit_chooses_learning_rate_for_model(
+        self, real_spacy_recognizer, tiny_transformer_model, tmp_path, monkeypatch
+    ):
+        """Transformers get a low learning rate, unless the user sets another."""
+        # Arrange
+        rates = []
+        update = spacy.language.Language.update
+
+        def record_rate(nlp, *args, sgd, **kwargs):
+            rates.append(sgd.learn_rate)
+            return update(nlp, *args, sgd=sgd, **kwargs)
+
+        monkeypatch.setattr(spacy.language.Language, "update", record_rate)
+        transformer_recognizer = SpacyRecognizer(model=tiny_transformer_model)
+        data = (["Berlin is big."], [[Toponym("Berlin", 0, 6)]])
+
+        # Act
+        for recognizer, settings in [
+            (real_spacy_recognizer, {}),
+            (transformer_recognizer, {}),
+            (transformer_recognizer, {"learning_rate": 0.0001}),
+        ]:
+            recognizer.fit(*data, output_path=tmp_path / "m", epochs=1, **settings)
+
+        # Assert
+        assert rates == [0.001, 2e-5, 0.0001]

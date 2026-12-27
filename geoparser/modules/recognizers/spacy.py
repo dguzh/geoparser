@@ -1,7 +1,7 @@
 import random
 import warnings
 from pathlib import Path
-from typing import List, Sequence, Tuple, Union
+from typing import Any, List, Optional, Sequence, Tuple, Union
 
 import spacy
 from spacy.training import Example
@@ -11,6 +11,14 @@ from geoparser.modules.newlines import NormalizedText
 from geoparser.modules.recognizers import Recognizer
 from geoparser.removed import removed_argument
 from geoparser.toponym import Toponym
+
+# The spaCy components that contain a transformer model
+TRANSFORMER_FACTORIES = {"curated_transformer", "transformer"}
+
+
+def _to_float(value: Any) -> float:
+    """Convert a number, or an array with a single element, to a float."""
+    return value.item() if hasattr(value, "item") else float(value)
 
 
 class SpacyRecognizer(Recognizer):
@@ -136,7 +144,7 @@ class SpacyRecognizer(Recognizer):
         epochs: int = 10,
         batch_size: int = 8,
         dropout: float = 0.1,
-        learning_rate: float = 0.001,
+        learning_rate: Optional[float] = None,
     ) -> None:
         """
         Fine-tune the spaCy model on texts with annotated toponyms.
@@ -151,7 +159,9 @@ class SpacyRecognizer(Recognizer):
             epochs: Number of training epochs (default: 10)
             batch_size: Training batch size (default: 8)
             dropout: Dropout rate for training (default: 0.1)
-            learning_rate: Learning rate for training (default: 0.001)
+            learning_rate: Learning rate for training (default: 0.001, or 0.00002
+                if the model contains a transformer, which at 0.001 unlearns what
+                it knew)
 
         Raises:
             ValueError: If there is nothing to train on, or if a toponym does not
@@ -174,6 +184,15 @@ class SpacyRecognizer(Recognizer):
             )
 
         print(f"Created {len(examples)} training examples")
+
+        factories = {
+            self.nlp.get_pipe_meta(name).factory for name in self.nlp.pipe_names
+        }
+        if "curated_transformer" in factories:
+            self._make_transformer_trainable()
+
+        if learning_rate is None:
+            learning_rate = 2e-5 if factories & TRANSFORMER_FACTORIES else 0.001
 
         # Initialize optimizer
         optimizer = self.nlp.resume_training()
@@ -201,6 +220,19 @@ class SpacyRecognizer(Recognizer):
         self.model = self.config["model"] = str(output_path)
 
         print(f"Model fine-tuning completed and saved to: {output_path}")
+
+    @staticmethod
+    def _make_transformer_trainable() -> None:
+        """
+        Let spacy-curated-transformers train with numpy 2.4 and later.
+
+        It calls ``float()`` on its loss, an array with one element, which numpy no
+        longer converts. As of version 0.3.1 there is no release that fixes this,
+        so its module gets a ``float`` that does.
+        """
+        from spacy_curated_transformers.pipeline import transformer
+
+        transformer.float = _to_float
 
     def _get_distilled_label(
         self, start: int, end: int, base_doc: spacy.tokens.Doc
