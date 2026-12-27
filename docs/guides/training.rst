@@ -70,7 +70,6 @@ Fine-tuning a ``SpacyRecognizer`` continues the training of an existing spaCy mo
        epochs=10,
        batch_size=8,
        dropout=0.1,
-       learning_rate=0.001,
    )
 
 Texts without any toponyms are used as well, and show the model what is not a place name. They only make sense together with others, though: trained on such texts alone, a model soon stops finding any place names.
@@ -87,7 +86,9 @@ A recognizer learns nothing from features. If you only have texts with annotated
 
 As in a document, the positions are checked against the text.
 
-The training parameters control how the model learns. The ``epochs`` parameter determines how many times the training iterates over the texts. More epochs can improve performance but may lead to overfitting if you have limited training data. The ``batch_size`` controls how many examples are processed together during each training step. Larger batches provide more stable gradients but require more memory. The ``dropout`` rate adds regularization by randomly dropping neural network connections during training, which helps prevent overfitting. The ``learning_rate`` determines how quickly the model adjusts its parameters during training.
+The training parameters control how the model learns. The ``epochs`` parameter determines how many times the training iterates over the texts. More epochs can improve performance but may lead to overfitting if you have limited training data. The ``batch_size`` controls how many examples are processed together during each training step. Larger batches provide more stable gradients but require more memory. The ``dropout`` rate adds regularization by randomly dropping neural network connections during training, which helps prevent overfitting. The ``learning_rate`` determines how quickly the model adjusts its parameters during training. Unless you set it, it is 0.001, or 0.00002 for models with a transformer.
+
+Transformer models such as ``en_core_web_trf`` are trained in the same way. Keep their learning rate low if you set it yourself: at a rate of 0.001, they unlearn what they knew and stop finding any place names. Training them also takes much longer than training the small models.
 
 The recognizer you trained uses the new model from now on. To use it in another session, give its path instead of a model name:
 
