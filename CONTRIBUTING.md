@@ -98,7 +98,7 @@ A few practical tips that make reviews easier:
 - Add or update tests when behavior changes
 - Update docs when user-facing behavior changes
 
-CI runs on pull requests into `main` and on `main` itself, never on feature-branch pushes. The matrix is three operating systems across Python 3.10–3.14. Pushing again to an open pull request cancels the previous run.
+CI runs on pull requests into `main` and on `main` itself, never on feature-branch pushes. The tests run on Linux with Python 3.10–3.14, and on Windows and macOS with the newest of them. Pushing again to an open pull request cancels the previous run.
 
 If you add a dependency, commit the updated `poetry.lock` alongside `pyproject.toml`. Prefer permissively licensed packages; geoparser is MIT-licensed.
 
