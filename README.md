@@ -13,7 +13,7 @@
 
 A Python library for extracting place names from text and linking them to geographic locations.
 
-> **Version 0.7 introduces a new interface.** Parsing returns plain documents that hold toponyms and features, and results are saved to files instead of projects. The [migration guide](https://docs.geoparser.app/en/latest/migration.html) lists all changes and shows how to update existing code.
+> **Version 0.8 improves how places are chosen,** which changes the results, and renames one parameter of the resolver. Version 0.7 introduced a new interface: parsing returns plain documents that hold toponyms and features, and results are saved to files instead of projects. The [migration guide](https://docs.geoparser.app/en/latest/migration.html) lists all changes and shows how to update existing code.
 
 Geoparsing is split into two stages, and the library keeps them separate: a *recognizer* finds which words are place names, and a *resolver* decides which place each name refers to, choosing from the entries of a *gazetteer*. You supply the recognizer, the resolver, and the gazetteer explicitly, and each can be exchanged for another: a module can be replaced by one that works differently, pointed at a different underlying model, or fine-tuned on your own annotated data, and you can write a module of your own against a small interface. The library ships gazetteer configurations for the modern world and for Switzerland, and other geographic data becomes a gazetteer through a YAML configuration file, with no code to write.
 
