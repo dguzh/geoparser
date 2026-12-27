@@ -292,4 +292,4 @@ Code written for version 0.6 continues to run with that version, for example to 
 
    pip install "geoparser<0.7"
 
-Its documentation is available `here <https://docs.geoparser.app/en/0.6.2/>`_. The `article in the Journal of Open Source Software <https://doi.org/10.21105/joss.10365>`_ also describes version 0.6 where it mentions that results can be stored in a local SQLite project. Everything else in the article applies to version 0.7 as well.
+Its documentation is available `here <https://docs.geoparser.app/en/0.6.3/>`_. The `article in the Journal of Open Source Software <https://doi.org/10.21105/joss.10365>`_ also describes version 0.6 where it mentions that results can be stored in a local SQLite project. Everything else in the article applies to version 0.7 as well.
