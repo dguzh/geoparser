@@ -3,8 +3,8 @@ name: Release
 # Releases are driven entirely by tags; the tag name is the version. Tags carry
 # no `v` prefix, matching 0.2.0 through 0.5.0.
 #
-#   0.6.0rc1  ->  PyPI pre-release + GitHub pre-release
-#   0.6.0     ->  PyPI release     + GitHub release
+#   0.6.0rc1  ->  PyPI pre-release
+#   0.6.0     ->  PyPI release + GitHub release
 #
 # PEP 440 hides pre-releases from resolvers unless the user passes `--pre`, so
 # publishing a release candidate to real PyPI cannot reach ordinary users while

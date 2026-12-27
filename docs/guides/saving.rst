@@ -134,10 +134,10 @@ You do not need to know what the file looks like to use it. If you want to read 
 
 .. code-block:: json
 
-   {"text": "The summit was held in Geneva.",
+   {"text": "The summit was held in Zurich.",
     "annotations": [
-      {"toponym": {"text": "Geneva", "start": 23, "end": 29, "metadata": {"entity_type": "GPE"}},
-       "feature": {"gazetteer": "geonames", "identifier": "2660646", "metadata": {"similarity": 0.81}}}
+      {"toponym": {"text": "Zurich", "start": 23, "end": 29, "metadata": {"entity_type": "GPE"}},
+       "feature": {"gazetteer": "geonames", "identifier": "2657896", "metadata": {"similarity": 0.8, "score": 0.91}}}
     ]}
 
 The structure and the names are the same as in Python: a document has annotations, and each annotation has a toponym and a feature. An unresolved toponym has a feature whose identifier is ``null``.

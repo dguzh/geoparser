@@ -99,7 +99,7 @@ A module can say more than its answer. What it says is in the ``metadata`` of th
    for toponym, feature in document.annotations:
        print(toponym.text, toponym.metadata, feature.metadata)
 
-The built-in modules put two things there. ``SpacyRecognizer`` records the type spaCy assigned to the name as ``entity_type``, for example ``GPE`` for a country or city and ``LOC`` for a mountain range. ``SentenceTransformerResolver`` records how similar the description of the place was to the context as ``similarity``, which is the number its threshold ``min_similarity`` is compared to. What other modules record is up to them.
+The built-in modules make use of this. ``SpacyRecognizer`` records the type spaCy assigned to the name as ``entity_type``, for example ``GPE`` for a country or city and ``LOC`` for a mountain range. ``SentenceTransformerResolver`` records how similar the description of the place was to the context as ``similarity``. With the bonuses for the population and the region added, it is the ``score``, which is the number its threshold ``min_score`` is compared to. What other modules record is up to them.
 
 Metadata belongs to the module that wrote it. The library carries it along and saves it with the results, but never reads it, and scores from different modules are not comparable.
 

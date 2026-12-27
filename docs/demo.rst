@@ -3,20 +3,20 @@
 Demo
 ====
 
-The populated places the library finds in Jules Verne's *Around the World in Eighty Days*, drawn on a map — 59 of them, across all 37 chapters. Marker size is how often the place is mentioned; hover over one to read the passages it appears in.
+The populated places the library finds in Jules Verne's *Around the World in Eighty Days*, drawn on a map — 68 of them, across all 37 chapters. Marker size is how often the place is mentioned; hover over one to read the passages it appears in.
 
 .. raw:: html
 
    <iframe src="_static/map.html" width="100%" height="550" frameborder="0"></iframe>
 
-Not all of them are right. "The Far West", for example, has become a town of that name in Missouri, and Sydenham is not the part of London that the train passes through, but a village in Oxfordshire. Mistakes like these are part of geoparsing, and the settings described below have a large influence on how many there are.
+Not all of them are right. Three of the many mentions of London, for example, have ended up in the Canadian city of that name, and Sydenham is not the part of London that the train passes through, but a village in Oxfordshire. Mistakes like these are part of geoparsing, and the settings described below have a large influence on how many there are.
 
 The book is from `Project Gutenberg <https://www.gutenberg.org/ebooks/103>`_, and the whole thing runs on the library as documented. The parts that concern geoparsing are walked through below; the rest is downloading the book, splitting it into chapters, and drawing the map.
 
 What the Pipeline Does Here
 ---------------------------
 
-The novel is split into its 37 chapters, each chapter parsed on its own, and the resolved places aggregated across all of them. Three choices matter, and all of them differ from the defaults:
+The novel is split into its 37 chapters, each chapter parsed on its own, and the resolved places aggregated across all of them. These choices matter:
 
 .. code-block:: python
 
@@ -27,11 +27,12 @@ The novel is split into its 37 chapters, each chapter parsed on its own, and the
    recognizer = SpacyRecognizer(model="en_core_web_trf")
 
    # Stricter settings: precision matters more than recall on a map
-   resolver = SentenceTransformerResolver(min_similarity=0.7, max_tiers=1)
+   # And no bonus for being near other places, since this is a journey around the world
+   resolver = SentenceTransformerResolver(min_score=0.75, region_weight=0)
 
    geoparser = Geoparser(recognizer=recognizer, resolver=resolver)
 
-``en_core_web_trf`` rather than the default ``en_core_web_sm``, because nineteenth-century narrative prose is unlike the news text the small model was trained on and it misses noticeably more. ``min_similarity=0.7`` rather than ``0.6``, because a wrong marker on a map is more damaging than a missing one: a mistake is visible and misleading, while an omission is merely absent. And ``max_tiers=1`` rather than ``3``, so that only names that match closely are considered. With a higher value, the resolver goes on to less and less similar names until one of them fits the context, and Turin ends up on the map as Tallinn. The gazetteer is not named here because ``SentenceTransformerResolver`` uses GeoNames unless told otherwise.
+``en_core_web_trf`` rather than the default ``en_core_web_sm``, because nineteenth-century narrative prose is unlike the news text the small model was trained on and it misses noticeably more. ``min_score=0.75`` rather than ``0.55``, because a wrong marker on a map is more damaging than a missing one: a mistake is visible and misleading, while an omission is merely absent. And ``region_weight=0`` rather than ``0.2``, because the bonus for places in the same country as others in the text does not suit a journey around the world. When the travellers cross the United States, it would turn the names of an ocean and a river, "Pacific" and "Jordan", into small American towns. With the bonus, the map has more of the places in the book, but also more than four times as many wrong ones. The bonus for large places stays on. The gazetteer is not named here because ``SentenceTransformerResolver`` uses GeoNames unless told otherwise.
 
 This is the general shape of tuning a pipeline: the defaults are a reasonable starting point, and the right values depend on your material and on which kind of error costs you more.
 

@@ -120,7 +120,7 @@ def real_sentencetransformer_resolver(andorra_gazetteer):
     return SentenceTransformerResolver(
         model="dguzh/geo-all-MiniLM-L6-v2",
         gazetteer=Gazetteer("andorranames"),
-        min_similarity=0.5,
+        min_score=0.5,
         max_tiers=2,
         attribute_map=andorra_attribute_map,
     )

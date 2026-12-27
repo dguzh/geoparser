@@ -103,7 +103,7 @@ The library includes ready-made configurations for two gazetteers, so either can
 
          python -m geoparser install swissnames3d
 
-      Attribute names are in German (``NAME``, ``OBJEKTART``, ``KANTON_NAME``). Note that the default resolver models were trained on English text against GeoNames, so expect to lower ``min_similarity`` and, ideally, to fine-tune — see :doc:`guides/training`.
+      Attribute names are in German (``NAME``, ``OBJEKTART``, ``KANTON_NAME``). Note that the default resolver models were trained on English text against GeoNames, so expect to lower ``min_score`` and, ideally, to fine-tune — see :doc:`guides/training`.
 
 If you work on a region, a period, or a domain that neither covers, you can build a gazetteer from your own data — see :doc:`guides/custom-gazetteers`.
 
@@ -243,6 +243,6 @@ Upgrading
 
    pip install --upgrade geoparser
 
-Until version 1.0, minor releases may change the interface. The changes in version 0.7 are described in the :doc:`migration guide <migration>`. Installed gazetteers keep working.
+Until version 1.0, minor releases may change the interface. The changes in versions 0.7 and 0.8 are described in the :doc:`migration guide <migration>`. Installed gazetteers keep working.
 
 To remove everything, delete the environment folder, and the data directory above if you want the gazetteers and annotation sessions gone as well. Nothing is installed anywhere else.

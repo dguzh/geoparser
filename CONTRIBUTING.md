@@ -98,7 +98,13 @@ A few practical tips that make reviews easier:
 - Add or update tests when behavior changes
 - Update docs when user-facing behavior changes
 
-CI runs on pull requests into `main` and on `main` itself, never on feature-branch pushes. The tests run on Linux with Python 3.10–3.14, and on Windows and macOS with the newest of them. Pushing again to an open pull request cancels the previous run.
+CI runs on pull requests into `main` and on `main` itself, never on feature-branch pushes. The tests run on Linux with Python 3.10–3.14. Pushing again to an open pull request cancels the previous run.
+
+On Windows and macOS, the tests run with the newest Python version once a pull request is merged into `main`. They are not required for merging, because their runners are not always available. If a change depends on the operating system, for example because it handles files or paths, run them on its branch first:
+
+```bash
+gh workflow run test-platforms.yml --ref <branch>
+```
 
 If you add a dependency, commit the updated `poetry.lock` alongside `pyproject.toml`. Prefer permissively licensed packages; geoparser is MIT-licensed.
 
@@ -106,7 +112,7 @@ If you add a dependency, commit the updated `poetry.lock` alongside `pyproject.t
 
 For maintainers. Releases are driven by tags: the tag name is the version, tags carry no `v` prefix, and there is no release branch.
 
-Bump the version with `poetry version <version>` in the last pull request of the cycle, setting the final version even when release candidates come first. Once it is merged, tag from `main`:
+Bump the version with `poetry version <version>` in the last pull request of the cycle, setting the final version even when release candidates come first. Once it is merged, check that the tests on Windows and macOS have passed on `main`, and tag from there:
 
 ```bash
 git switch main && git pull

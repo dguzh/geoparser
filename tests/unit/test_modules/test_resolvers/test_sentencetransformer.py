@@ -81,7 +81,7 @@ def make_resolver(make_artifact, monkeypatch):
     make_artifact(name="geonames", features=FEATURES)
 
     def _make(**kwargs):
-        kwargs.setdefault("min_similarity", 0.1)
+        kwargs.setdefault("min_score", 0.1)
         return SentenceTransformerResolver(**kwargs)
 
     return _make
@@ -117,8 +117,10 @@ class TestInitialization:
                 "name": "geonames",
                 "created_at": "2026-01-01T00:00:00+00:00",
             },
-            "min_similarity": 0.1,
+            "min_score": 0.1,
             "max_tiers": 2,
+            "population_weight": 0.02,
+            "region_weight": 0.2,
             "attribute_map": None,
         }
 
@@ -186,6 +188,7 @@ class TestPredict:
         feature = make_resolver().predict([text], [find(text, "Paris")])[0][0]
 
         assert 0.1 <= feature.metadata["similarity"] <= 1
+        assert feature.metadata["score"] == feature.metadata["similarity"]
 
     def test_mirrors_the_shape_of_the_toponyms(self, make_resolver):
         """There is one list per text and one feature per toponym."""
@@ -233,9 +236,7 @@ class TestPredict:
         """A candidate that is not similar enough is not chosen."""
         text = "Paris is the capital of France"
 
-        features = make_resolver(min_similarity=0.99).predict(
-            [text], [find(text, "Paris")]
-        )
+        features = make_resolver(min_score=0.99).predict([text], [find(text, "Paris")])
 
         assert not features[0][0]
 
@@ -247,6 +248,24 @@ class TestPredict:
 
         assert features[0][0] == Feature("geonames", "1")
 
+    def test_further_tiers_are_searched_last(self, make_resolver, monkeypatch):
+        """All methods are tried before any of them goes on to the next tier."""
+        resolver = make_resolver(min_score=2, max_tiers=2)
+        search = Mock(side_effect=resolver.gazetteer.search)
+        monkeypatch.setattr(resolver.gazetteer, "search", search)
+
+        resolver.predict(["Paris"], [find("Paris", "Paris")])
+
+        assert [(c.args[1], c.kwargs["tiers"]) for c in search.call_args_list] == [
+            ("exact", 1),
+            ("phrase", 1),
+            ("partial", 1),
+            ("fuzzy", 1),
+            ("phrase", 2),
+            ("partial", 2),
+            ("fuzzy", 2),
+        ]
+
     @pytest.mark.parametrize("newline", ["\n", "\r\n", "\r"])
     def test_line_endings_make_no_difference(self, make_resolver, newline):
         """A name broken across lines is found with any kind of line ending."""
@@ -257,6 +276,166 @@ class TestPredict:
 
         assert features[0][0] == Feature("geonames", "3")
         assert "One\nTwo\nNew\nYork City" in resolver.transformer.encoded
+
+
+@pytest.mark.unit
+class TestBonuses:
+    """Test the bonuses for the population and the region of a candidate."""
+
+    PLACES = [
+        ("1", "Springfield", "Illinois", 1000000),
+        ("2", "Springfield", "Oregon", 100),
+        ("3", "Chicago", "Illinois", 0),
+        ("4", "Portland", "Oregon", 0),
+        ("5", "Eugene", "Oregon", 0),
+        ("6", "Atlantic", None, 0),
+        ("7", "Pacific", "", 0),
+    ]
+
+    @pytest.fixture
+    def resolve(self, make_resolver, make_artifact):
+        """Resolves the names in a text that says nothing about where they are."""
+
+        def _resolve(*names, places=self.PLACES, population="population", **kwargs):
+            make_artifact(
+                name="places",
+                features=[
+                    {
+                        "identifier": identifier,
+                        "data": {"name": name, "in": region, "population": number},
+                        "names": [name],
+                    }
+                    for identifier, name, region, number in places
+                ],
+            )
+            attribute_map = {"name": "name", "type": "type", "level1": "in"}
+            if population:
+                attribute_map["population"] = population
+            kwargs = {"population_weight": 0, "region_weight": 0, **kwargs}
+            resolver = make_resolver(
+                gazetteer=Gazetteer("places"), attribute_map=attribute_map, **kwargs
+            )
+            text = " ".join(names)
+            starts = [len(" ".join(["", *names[:i]])) for i in range(len(names))]
+            toponyms = [Toponym(n, s, s + len(n)) for n, s in zip(names, starts)]
+            return resolver.predict([text], [toponyms])[0]
+
+        return _resolve
+
+    @staticmethod
+    def bonus(feature):
+        """The bonuses a feature got in total."""
+        return feature.metadata["score"] - feature.metadata["similarity"]
+
+    def test_population_decides_between_similar_candidates(self, resolve):
+        """The bonus grows with the order of magnitude of the population."""
+        found = resolve("Springfield", population_weight=0.02)[0]
+
+        assert found.identifier == "1"
+        assert self.bonus(found) == pytest.approx(0.12, abs=1e-4)
+
+    @pytest.mark.parametrize(
+        "population", [None, 0, -9999, "", "unknown", float("nan"), float("inf")]
+    )
+    def test_unusable_population_gives_no_bonus(self, resolve, population):
+        """Gazetteers do not always know a population, or write it differently."""
+        places = [("1", "Chicago", "Illinois", population)]
+
+        found = resolve("Chicago", places=places, population_weight=0.02)[0]
+
+        assert found.identifier == "1"
+        assert self.bonus(found) == 0
+
+    def test_population_can_be_a_string(self, resolve):
+        """Some sources only have strings."""
+        places = [("1", "Chicago", "Illinois", "999")]
+
+        found = resolve("Chicago", places=places, population_weight=0.02)[0]
+
+        assert self.bonus(found) == pytest.approx(0.06)
+
+    def test_gazetteer_without_population(self, resolve):
+        """The attribute map does not need to name a population."""
+        found = resolve("Springfield", population=None, population_weight=0.02)[0]
+
+        assert self.bonus(found) == 0
+
+    @pytest.mark.parametrize(
+        "names, expected",
+        [
+            (("Springfield", "Chicago"), "1"),
+            (("Springfield", "Portland", "Eugene"), "2"),
+        ],
+    )
+    def test_other_places_decide_between_regions(self, resolve, names, expected):
+        """The same name is a different place next to others."""
+        found = resolve(*names, region_weight=0.2)[0]
+
+        assert found.identifier == expected
+        assert self.bonus(found) == pytest.approx(0.2)
+
+    def test_region_bonus_is_proportional(self, resolve):
+        """Two of the three other places are in Oregon."""
+        names = ("Springfield", "Chicago", "Portland", "Eugene")
+
+        found = resolve(*names, region_weight=0.3)
+
+        assert found[0].identifier == "2"
+        assert self.bonus(found[0]) == pytest.approx(0.2)
+
+    def test_repeated_names_count_once(self, resolve):
+        """A name that is repeated often does not outweigh the others."""
+        names = ("Springfield", "Chicago", "CHICAGO", "Chicago", "Portland", "Eugene")
+
+        found = resolve(*names, region_weight=0.3)
+
+        assert found[0].identifier == "2"
+        assert self.bonus(found[0]) == pytest.approx(0.2)
+
+    def test_a_name_does_not_confirm_itself(self, resolve):
+        """Mentions of the same name are no evidence for its region."""
+        found = resolve("Chicago", "Chicago", region_weight=0.2)
+
+        assert [self.bonus(feature) for feature in found] == [0, 0]
+
+    def test_places_without_a_region_get_no_bonus(self, resolve):
+        """Two oceans are not in the same region just because both have none."""
+        found = resolve("Atlantic", "Pacific", "Chicago", region_weight=0.2)
+
+        assert [feature.identifier for feature in found] == ["6", "7", "3"]
+        assert [self.bonus(feature) for feature in found] == [0, 0, 0]
+
+    def test_unresolved_names_do_not_count(self, resolve):
+        """The share refers to the places that were found."""
+        found = resolve("Portland", "Qqq", "Eugene", region_weight=0.2)
+
+        assert not found[1]
+        assert self.bonus(found[0]) == pytest.approx(0.2)
+
+    def test_texts_do_not_influence_each_other(self, make_resolver):
+        """The result does not depend on what else is in the same call."""
+        texts = ["Paris", "Lutetia and New York City"]
+        toponyms = [find(texts[0], "Paris"), find(texts[1], "Lutetia", "New York City")]
+        resolver = make_resolver()
+
+        together = resolver.predict(texts, toponyms)
+        alone = [resolver.predict([t], [n])[0] for t, n in zip(texts, toponyms)]
+
+        assert together == alone
+        assert together[0][0].metadata == alone[0][0].metadata
+
+    @pytest.mark.parametrize("weight, resolved", [(0, False), (0.02, True)])
+    def test_bonus_can_lift_a_candidate_over_the_threshold(
+        self, resolve, weight, resolved
+    ):
+        """The threshold applies to the score, not to the similarity of 0.58."""
+        places = [("3", "Chicago", "Illinois", 999999)]
+
+        found = resolve(
+            "Chicago", places=places, population_weight=weight, min_score=0.6
+        )
+
+        assert bool(found[0]) == resolved
 
 
 @pytest.mark.unit
@@ -287,6 +466,17 @@ class TestCaches:
         assert resolver.transformer.encoded.count(text) == 1
         assert resolver.tokenizer.tokenize.call_args_list.count(call(text)) == 1
 
+    def test_names_are_searched_once(self, make_resolver, monkeypatch):
+        """Neither repeated names nor the second pass search the gazetteer again."""
+        text = "Paris is the capital of France"
+        resolver = make_resolver()
+        search = Mock(side_effect=resolver.gazetteer.search)
+        monkeypatch.setattr(resolver.gazetteer, "search", search)
+
+        resolver.predict([text] * 2, [find(text, "Paris")] * 2)
+
+        search.assert_called_once_with("Paris", "exact", tiers=1)
+
     def test_texts_are_not_kept(self, make_resolver):
         """They would add up to the size of a corpus."""
         resolver = make_resolver()
@@ -298,6 +488,7 @@ class TestCaches:
         assert resolver.doc_objects == {}
         assert resolver.doc_tokens == {}
         assert resolver.context_embeddings == {}
+        assert resolver.searches == {}
 
 
 @pytest.mark.unit

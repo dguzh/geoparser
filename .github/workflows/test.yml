@@ -26,42 +26,24 @@ jobs:
   pytest:
     strategy:
       fail-fast: false
-      # Every Python version on Linux, and the newest one on the other systems
+      # Windows and macOS have a workflow of their own, test-platforms.yml, so that
+      # a pull request does not have to wait for one of their runners.
       matrix:
-        os: [ubuntu-latest]
         python-version: ['3.10', '3.11', '3.12', '3.13', '3.14']
-        include:
-          - os: windows-latest
-            python-version: '3.14'
-          - os: macos-latest
-            python-version: '3.14'
-    runs-on: ${{ matrix.os }}
+    runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v7
 
       - name: Set up Python ${{ matrix.python-version }}
-        if: runner.os != 'macOS'
         uses: actions/setup-python@v7
         with:
           python-version: ${{ matrix.python-version }}
 
-      - name: Set up Python ${{ matrix.python-version }} (macOS)
-        if: runner.os == 'macOS'
-        run: |
-          brew install python@${{ matrix.python-version }}
-
       - name: Install Poetry
-        if: runner.os != 'macOS'
         run: |
           pipx install poetry --python python
           poetry env use python
-
-      - name: Install Poetry (macOS)
-        if: runner.os == 'macOS'
-        run: |
-          pipx install poetry --python python${{ matrix.python-version }}
-          poetry env use python${{ matrix.python-version }}
 
       - name: Setup local virtual environment
         run: |
@@ -70,8 +52,7 @@ jobs:
 
       # torch pulls the full CUDA stack on Linux, which does not fit alongside
       # the toolchains preinstalled on the runner image.
-      - name: Free up disk space (Linux only)
-        if: runner.os == 'Linux'
+      - name: Free up disk space
         run: |
           echo "Disk space before cleanup:"
           df -h
@@ -102,7 +83,7 @@ jobs:
       - name: Store coverage files
         uses: actions/upload-artifact@v7
         with:
-          name: coverage-${{ matrix.os }}-${{ matrix.python-version }}
+          name: coverage-${{ matrix.python-version }}
           path: coverage
           include-hidden-files: true
 

@@ -18,7 +18,7 @@ PAGE = "https://docs.geoparser.app/en/latest/migration.html"
 
 @pytest.mark.unit
 class TestRemoved:
-    """Test the errors for what was removed in version 0.7."""
+    """Test the errors for what was removed since version 0.7."""
 
     def test_project(self):
         """Importing Project fails with an explanation."""
@@ -61,6 +61,14 @@ class TestRemoved:
             match=rf"'gazetteer_name' .*Gazetteer\('swissnames3d'\).* {PAGE}",
         ):
             SentenceTransformerResolver(gazetteer_name="swissnames3d")
+
+    def test_min_similarity(self):
+        """The threshold has another name, because it applies to something else."""
+        with pytest.raises(
+            TypeError,
+            match=rf"'min_similarity' was removed in geoparser 0\.8\. Pass min_score=0\.7\..* {PAGE}",
+        ):
+            SentenceTransformerResolver(min_similarity=0.7)
 
     @pytest.mark.parametrize("module", [SpacyRecognizer, SentenceTransformerResolver])
     def test_model_name(self, module):
