@@ -1,0 +1,72 @@
+name: Tests on Windows and macOS
+
+# Separate from the tests on Linux, and not required for merging: GitHub sometimes
+# has no macOS runner available for hours, which would block every pull request.
+# Check that the latest run on main has passed before a release. To test a branch
+# before merging it, start this workflow by hand.
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  pytest:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest]
+        python-version: ['3.14']
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Set up Python ${{ matrix.python-version }}
+        if: runner.os != 'macOS'
+        uses: actions/setup-python@v7
+        with:
+          python-version: ${{ matrix.python-version }}
+
+      - name: Set up Python ${{ matrix.python-version }} (macOS)
+        if: runner.os == 'macOS'
+        run: |
+          brew install python@${{ matrix.python-version }}
+
+      - name: Install Poetry
+        if: runner.os != 'macOS'
+        run: |
+          pipx install poetry --python python
+          poetry env use python
+
+      - name: Install Poetry (macOS)
+        if: runner.os == 'macOS'
+        run: |
+          pipx install poetry --python python${{ matrix.python-version }}
+          poetry env use python${{ matrix.python-version }}
+
+      - name: Setup local virtual environment
+        run: |
+          poetry config virtualenvs.create true --local
+          poetry config virtualenvs.in-project true --local
+
+      - name: Install project dependencies
+        run: poetry install
+
+      - name: Cache Hugging Face models
+        uses: actions/cache@v6
+        with:
+          path: ~/.cache/huggingface
+          key: huggingface-${{ runner.os }}-${{ hashFiles('poetry.lock') }}
+          restore-keys: |
+            huggingface-${{ runner.os }}-
+
+      - name: Run pytest
+        run: poetry run pytest -v
