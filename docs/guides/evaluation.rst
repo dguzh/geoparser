@@ -82,9 +82,9 @@ Evaluating a Resolver
 
 .. code-block:: text
 
-   Accuracy 0.75, within 161 km 0.75
+   Accuracy 1.00, within 161 km 1.00
 
-The resolver is given the toponyms of the gold standard, not those a recognizer found. Every resolver then has to solve the same task, and their scores can be compared. This one got three of the four right and left Bristol unresolved. (Four names are enough for an example, but not for a conclusion.)
+The resolver is given the toponyms of the gold standard, not those a recognizer found. Every resolver then has to solve the same task, and their scores can be compared. This one got all four right, including Lilliput, which it left unresolved. (Four names are enough for an example, but not for a conclusion.)
 
 **Accuracy** is the share of toponyms with exactly the right answer. **Accuracy within a distance** is the same, except that a place near the correct one counts as well. This is useful because gazetteers often have several entries for what a reader would call one place, such as a city and the municipality of the same name. "Near" means within 161 kilometers, or 100 miles, which is common in research on geoparsing. You can choose another distance:
 

@@ -114,8 +114,8 @@ The code above works only because every name resolved and every attribute was pr
    text = (
        "The expedition began in Cape Town, where the crew loaded supplies before "
        "heading south. After three weeks at sea they reached South Georgia, a "
-       "remote island in the southern Atlantic, and from there they pushed on "
-       "toward Antarctica."
+       "remote island in the southern Atlantic Ocean, and from there they pushed "
+       "on toward Antarctica."
    )
 
    document = geoparser.parse(text)
@@ -130,7 +130,7 @@ The code above works only because every name resolved and every attribute was pr
 
    Cape Town: Cape Town
    South Georgia: not resolved
-   Atlantic: Atlantic Ocean
+   Atlantic Ocean: Atlantic Ocean
    Antarctica: Antarctica
 
 Every toponym has a feature, even if the gazetteer does not contain the place. The feature then says that there is no entry, which you can check with ``if not feature``.
@@ -148,7 +148,7 @@ Individual attributes go missing too, independently of that:
 .. code-block:: text
 
    Cape Town: 'South Africa'
-   Atlantic: None
+   Atlantic Ocean: None
    Antarctica: None
 
 An ocean and a continent are in no country, so ``country_name`` is simply absent for them. The same applies to ``geometry``, which is ``None`` for places a gazetteer records by name without locating. Checking the feature, and reading attributes with ``.get()``, is therefore the normal way to work with results.
@@ -210,9 +210,9 @@ How much context a text provides has a large effect on the results, and it is wo
 .. code-block:: text
 
    'Paris'  ->  not resolved
-   'Tokyo'  ->  Takeo, Japan
+   'Tokyo'  ->  Tokyo Prefecture, Japan
 
-Tokyo has become Takeo, a town in Kyushu, and Paris has not resolved at all. Now the same two names with something around them:
+Tokyo has become the prefecture rather than the city, and Paris has not resolved at all. Now the same two names with something around them:
 
 .. code-block:: python
 
@@ -234,7 +234,7 @@ Nothing changed but the surrounding words. The resolver compares the context a n
 The practical consequences:
 
 - **Parse whole paragraphs or documents**, not isolated sentences or bare lists of place names. If your data really is a list of names — a spreadsheet column, say — a geoparser is the wrong tool, and you want a plain gazetteer lookup instead (:doc:`guides/gazetteers`).
-- **Check results against the text.** Both errors above are silent: nothing is raised, and ``Takeo`` looks like a plausible answer until you compare it with what the sentence said.
+- **Check results against the text.** Both errors above are silent: nothing is raised, and ``Tokyo Prefecture`` looks like the right answer until you compare it with what the sentence said.
 - **The defaults are tuned for English news prose.** That is what the default models were trained on. On historical, literary, or non-English material, expect worse and read the next section.
 
 .. _quickstart-customizing:
