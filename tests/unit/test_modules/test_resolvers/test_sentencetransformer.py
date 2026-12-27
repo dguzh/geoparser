@@ -81,7 +81,7 @@ def make_resolver(make_artifact, monkeypatch):
     make_artifact(name="geonames", features=FEATURES)
 
     def _make(**kwargs):
-        kwargs.setdefault("min_similarity", 0.1)
+        kwargs.setdefault("min_score", 0.1)
         return SentenceTransformerResolver(**kwargs)
 
     return _make
@@ -117,7 +117,7 @@ class TestInitialization:
                 "name": "geonames",
                 "created_at": "2026-01-01T00:00:00+00:00",
             },
-            "min_similarity": 0.1,
+            "min_score": 0.1,
             "max_tiers": 2,
             "population_weight": 0.02,
             "region_weight": 0.2,
@@ -236,9 +236,7 @@ class TestPredict:
         """A candidate that is not similar enough is not chosen."""
         text = "Paris is the capital of France"
 
-        features = make_resolver(min_similarity=0.99).predict(
-            [text], [find(text, "Paris")]
-        )
+        features = make_resolver(min_score=0.99).predict([text], [find(text, "Paris")])
 
         assert not features[0][0]
 
@@ -252,7 +250,7 @@ class TestPredict:
 
     def test_further_tiers_are_searched_last(self, make_resolver, monkeypatch):
         """All methods are tried before any of them goes on to the next tier."""
-        resolver = make_resolver(min_similarity=2, max_tiers=2)
+        resolver = make_resolver(min_score=2, max_tiers=2)
         search = Mock(side_effect=resolver.gazetteer.search)
         monkeypatch.setattr(resolver.gazetteer, "search", search)
 
@@ -434,7 +432,7 @@ class TestBonuses:
         places = [("3", "Chicago", "Illinois", 999999)]
 
         found = resolve(
-            "Chicago", places=places, population_weight=weight, min_similarity=0.6
+            "Chicago", places=places, population_weight=weight, min_score=0.6
         )
 
         assert bool(found[0]) == resolved

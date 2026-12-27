@@ -7,7 +7,7 @@ The **Irchel Geoparser** finds place names in text and links them to places in a
 
 .. important::
 
-   Version 0.7 introduces a new interface. Parsing returns plain documents that hold toponyms and features, and results are saved to files instead of projects. The :doc:`migration guide <migration>` lists all changes and shows how to update existing code.
+   Version 0.8 improves how places are chosen, which changes the results, and renames one parameter of the resolver. Version 0.7 introduced a new interface. Parsing returns plain documents that hold toponyms and features, and results are saved to files instead of projects. The :doc:`migration guide <migration>` lists all changes and shows how to update existing code.
 
 Give it a sentence, a document, or a corpus, and it returns the place names it found, each one linked where possible to an entry in a **gazetteer** — a database of places. What that entry tells you depends on the gazetteer, but usually includes coordinates and attributes such as the kind of place it is and the administrative units it belongs to. That turns prose into data you can map, count, and join to anything else.
 

@@ -163,7 +163,7 @@ To compare modules, evaluate each of them against the same gold standard. In the
    gazetteer = Gazetteer("geonames")
 
    for threshold in [0.5, 0.6, 0.7, 0.8]:
-       resolver = SentenceTransformerResolver(gazetteer=gazetteer, min_similarity=threshold)
+       resolver = SentenceTransformerResolver(gazetteer=gazetteer, min_score=threshold)
        scores = evaluate_resolution(features, resolver.predict(texts, toponyms))
        print(threshold, scores.accuracy)
 
@@ -174,7 +174,7 @@ Without a gold standard, you can still see how much two resolvers differ. Pass t
 .. code-block:: python
 
    default = SentenceTransformerResolver(gazetteer=gazetteer)
-   strict = SentenceTransformerResolver(gazetteer=gazetteer, min_similarity=0.7)
+   strict = SentenceTransformerResolver(gazetteer=gazetteer, min_score=0.7)
 
    agreement = evaluate_resolution(default.predict(texts, toponyms), strict.predict(texts, toponyms))
    print(agreement.accuracy)

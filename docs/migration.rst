@@ -2,12 +2,14 @@
 
 .. _migration:
 
-Migrating to Version 0.7
-========================
+Migrating to Versions 0.7 and 0.8
+=================================
 
 Version 0.7 introduces a new data model. Earlier versions stored texts and results in a database and returned objects connected to it. Now, parsing a text returns a plain document with its toponyms and features, which can be used directly or saved to a file.
 
 This page lists all changes to the interface, with the old and the new form side by side. For a script that only calls ``parse()`` and reads the results, `Reading Results`_, `Choosing a Gazetteer`_, and `Choosing a Model`_ cover everything. If it uses ``save=True`` or ``Project``, `Saving Results`_ and `Projects`_ show what takes their place. The most common old forms raise an error that names the new one.
+
+Version 0.8 changes how the ``SentenceTransformerResolver`` chooses places. `Changes in Version 0.8`_ describes what that means for existing code.
 
 What Stays the Same
 -------------------
@@ -17,7 +19,7 @@ What Stays the Same
 - Reading a feature's ``data``, ``geometry``, ``identifier``, ``names``, ``crs``, and ``source``
 - Searching a gazetteer with ``search()`` and ``find()``
 - Installed gazetteers, custom gazetteer configurations, and trained models
-- The results: the built-in modules find the same names and choose the same places
+- The results: in version 0.7, the built-in modules find the same names and choose the same places as before
 
 Reading Results
 ---------------
@@ -282,6 +284,29 @@ Texts with Windows Line Endings
 Earlier versions converted Windows line endings (``\r\n``) before storing a text, so the positions of toponyms fitted ``document.text`` but not the text you had passed in. Texts are now kept as they are, and positions fit both.
 
 This only matters if you saved positions with an earlier version and use them with the original texts, and if these texts contain Windows line endings. Files read with Python's ``open()`` do not, unless you opened them in a special mode.
+
+Changes in Version 0.8
+----------------------
+
+The ``SentenceTransformerResolver`` now also considers the population of a place and the region of the other places in a text. Its threshold therefore applies to a score, not only to the similarity, and has a new name:
+
+.. code-block:: python
+
+   # Before
+   resolver = SentenceTransformerResolver(min_similarity=0.7)
+
+   # Now
+   resolver = SentenceTransformerResolver(min_score=0.7)
+
+The score is usually higher than the similarity, so the same value accepts more places than before. The defaults have changed as well, and with them the results. To get those of version 0.7, use its settings and turn the bonuses off:
+
+.. code-block:: python
+
+   resolver = SentenceTransformerResolver(
+       min_score=0.6, max_tiers=3, population_weight=0, region_weight=0
+   )
+
+:doc:`guides/modules` explains the new parameters.
 
 Working with Version 0.6
 ------------------------

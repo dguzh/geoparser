@@ -28,11 +28,11 @@ The novel is split into its 37 chapters, each chapter parsed on its own, and the
 
    # Stricter settings: precision matters more than recall on a map
    # And no bonus for being near other places, since this is a journey around the world
-   resolver = SentenceTransformerResolver(min_similarity=0.75, region_weight=0)
+   resolver = SentenceTransformerResolver(min_score=0.75, region_weight=0)
 
    geoparser = Geoparser(recognizer=recognizer, resolver=resolver)
 
-``en_core_web_trf`` rather than the default ``en_core_web_sm``, because nineteenth-century narrative prose is unlike the news text the small model was trained on and it misses noticeably more. ``min_similarity=0.75`` rather than ``0.55``, because a wrong marker on a map is more damaging than a missing one: a mistake is visible and misleading, while an omission is merely absent. And ``region_weight=0`` rather than ``0.2``, because the bonus for places in the same country as others in the text does not suit a journey around the world. When the travellers cross the United States, it would turn the names of an ocean and a river, "Pacific" and "Jordan", into small American towns. With the bonus, the map has more of the places in the book, but also more than four times as many wrong ones. The bonus for large places stays on. The gazetteer is not named here because ``SentenceTransformerResolver`` uses GeoNames unless told otherwise.
+``en_core_web_trf`` rather than the default ``en_core_web_sm``, because nineteenth-century narrative prose is unlike the news text the small model was trained on and it misses noticeably more. ``min_score=0.75`` rather than ``0.55``, because a wrong marker on a map is more damaging than a missing one: a mistake is visible and misleading, while an omission is merely absent. And ``region_weight=0`` rather than ``0.2``, because the bonus for places in the same country as others in the text does not suit a journey around the world. When the travellers cross the United States, it would turn the names of an ocean and a river, "Pacific" and "Jordan", into small American towns. With the bonus, the map has more of the places in the book, but also more than four times as many wrong ones. The bonus for large places stays on. The gazetteer is not named here because ``SentenceTransformerResolver`` uses GeoNames unless told otherwise.
 
 This is the general shape of tuning a pipeline: the defaults are a reasonable starting point, and the right values depend on your material and on which kind of error costs you more.
 

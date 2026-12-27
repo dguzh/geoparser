@@ -135,7 +135,7 @@ The code above works only because every name resolved and every attribute was pr
 
 Every toponym has a feature, even if the gazetteer does not contain the place. The feature then says that there is no entry, which you can check with ``if not feature``.
 
-Like every answer of a resolver, this is a prediction, and it can be wrong. For South Georgia it is: GeoNames does contain the island, but its similarity to the context stayed just below the resolver's threshold. :ref:`quickstart-customizing` shows how to lower it.
+Like every answer of a resolver, this is a prediction, and it can be wrong. For South Georgia it is: GeoNames does contain the island, but its score stayed just below the resolver's threshold. :ref:`quickstart-customizing` shows how to lower it.
 
 Individual attributes go missing too, independently of that:
 
@@ -255,7 +255,7 @@ Both modules take parameters, which is how you adapt the pipeline to your own ma
        # A different gazetteer, and a lower confidence threshold
        resolver=SentenceTransformerResolver(
            gazetteer=Gazetteer("swissnames3d"),
-           min_similarity=0.5,
+           min_score=0.5,
        ),
    )
 
@@ -264,7 +264,7 @@ Both modules take parameters, which is how you adapt the pipeline to your own ma
 Two parameters have the largest effect on how much gets recognized and resolved:
 
 - ``model`` on the recognizer. The default ``en_core_web_sm`` is trained on contemporary English news text. On historical, literary, or non-English material it can miss most place names, and nothing downstream can recover a name that was never found. A larger model, or one for your language, usually helps. ``en_core_web_trf`` and the other transformer models are downloaded the first time they are used.
-- ``min_similarity`` on the resolver, default ``0.55``. It is how confident the resolver must be before committing. Lower it to resolve more and risk more mistakes; raise it for the opposite. The default is calibrated for English news text against GeoNames, so other material generally wants a lower value.
+- ``min_score`` on the resolver, default ``0.55``. It is how confident the resolver must be before committing. Lower it to resolve more and risk more mistakes; raise it for the opposite. The default is calibrated for English news text against GeoNames, so other material generally wants a lower value.
 
 :doc:`guides/modules` covers every parameter, the second pre-trained resolver model, and how to write modules of your own.
 

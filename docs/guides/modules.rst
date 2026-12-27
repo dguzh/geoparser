@@ -87,7 +87,7 @@ The default configuration uses the ``dguzh/geo-all-MiniLM-L6-v2`` model with the
    resolver = SentenceTransformerResolver(
        model="dguzh/geo-all-distilroberta-v1",
        gazetteer=Gazetteer("swissnames3d"),
-       min_similarity=0.5,  # Accept less certain matches
+       min_score=0.5,  # Accept less certain matches
        region_weight=0.1  # Rely less on the other places in the text
    )
 
@@ -95,7 +95,7 @@ The ``model`` parameter specifies which SentenceTransformer model to use for gen
 
 The ``gazetteer`` parameter is the gazetteer to search, which must be installed on your system. Without it, the resolver uses GeoNames, because that is what the default model was fine-tuned on. Each gazetteer has different coverage and attribute schemas, so make sure your application requirements match the gazetteer's capabilities.
 
-The ``min_similarity`` threshold controls how confident the resolver must be before accepting a match. Higher thresholds reduce false positives but may leave more toponyms unresolved. Lower thresholds resolve more toponyms but may introduce incorrect matches. If no candidate meets this threshold, the resolver predicts that the gazetteer has no entry for the toponym. What is compared to the threshold is the score of a candidate, which is its similarity plus the two bonuses described below.
+The ``min_score`` threshold controls how confident the resolver must be before accepting a match. Higher thresholds reduce false positives but may leave more toponyms unresolved. Lower thresholds resolve more toponyms but may introduce incorrect matches. If no candidate meets this threshold, the resolver predicts that the gazetteer has no entry for the toponym. The score of a candidate is its similarity to the context plus the two bonuses described below.
 
 The ``population_weight`` and ``region_weight`` parameters control these bonuses, which cover what the comparison of texts does not:
 
@@ -146,7 +146,7 @@ The values are keys of your gazetteer's ``data`` dictionary, and which keys exis
 
 That map describes a candidate as "Pompeii (settlement, urban area) in Italia". Keys that are missing from a feature's ``data`` are left out of its description rather than failing, so a mapping may name an attribute that only some of your features carry.
 
-Bear in mind that the pre-trained models are fine-tuned on GeoNames-style descriptions. Against a gazetteer whose vocabulary is very different, expect to lower ``min_similarity`` and, for the best results, to fine-tune a resolver of your own on data annotated with that gazetteer's features — see :doc:`training`.
+Bear in mind that the pre-trained models are fine-tuned on GeoNames-style descriptions. Against a gazetteer whose vocabulary is very different, expect to lower ``min_score`` and, for the best results, to fine-tune a resolver of your own on data annotated with that gazetteer's features — see :doc:`training`.
 
 The SentenceTransformerResolver works best when place names have distinctive contexts that help disambiguate them. For example, "I visited the Eiffel Tower in Paris" provides strong contextual clues. Short texts with minimal context or lists of place names without surrounding text present more challenging scenarios where the resolver may struggle.
 

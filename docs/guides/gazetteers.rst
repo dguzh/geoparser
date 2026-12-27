@@ -33,7 +33,7 @@ SwissNames3D
 
 The official Swiss placename register from Swisstopo, the Federal Office of Topography. Within Switzerland it is far richer than GeoNames: fine-grained feature classifications and full geometries — points, lines, and polygons — with each feature linked to its municipality, district, and canton by spatial joins computed at build time.
 
-Its attribute names are German, and the pre-trained resolver models were fine-tuned on English GeoNames descriptions, so expect to lower ``min_similarity`` and ideally to fine-tune. See :doc:`modules` and :doc:`training`.
+Its attribute names are German, and the pre-trained resolver models were fine-tuned on English GeoNames descriptions, so expect to lower ``min_score`` and ideally to fine-tune. See :doc:`modules` and :doc:`training`.
 
 Querying a Gazetteer
 --------------------

@@ -44,7 +44,7 @@ class TestSentenceTransformerResolverIntegration:
         resolver = SentenceTransformerResolver(
             model="dguzh/geo-all-MiniLM-L6-v2",
             gazetteer=Gazetteer("andorranames"),
-            min_similarity=0.6,
+            min_score=0.6,
             max_tiers=5,
             attribute_map=ANDORRA_ATTRIBUTE_MAP,
         )
@@ -52,7 +52,7 @@ class TestSentenceTransformerResolverIntegration:
         # Assert
         assert resolver.model == "dguzh/geo-all-MiniLM-L6-v2"
         assert resolver.gazetteer.name == "andorranames"
-        assert resolver.min_similarity == 0.6
+        assert resolver.min_score == 0.6
         assert resolver.max_tiers == 5
 
     def test_resolves_toponym_to_andorra_location(

@@ -88,6 +88,12 @@ class SentenceTransformerResolver(Resolver):
         },
     }
 
+    @removed_argument(
+        "min_similarity",
+        "Pass min_score={value!r}. The score also includes bonuses for the population "
+        "and the region of a place, so other values may work better.",
+        version="0.8",
+    )
     @removed_argument("model_name", "Pass it as model={value!r}.")
     @removed_argument(
         "gazetteer_name",
@@ -98,7 +104,7 @@ class SentenceTransformerResolver(Resolver):
         *,
         model: Union[str, Path] = "dguzh/geo-all-MiniLM-L6-v2",
         gazetteer: Optional[Gazetteer] = None,
-        min_similarity: float = 0.55,
+        min_score: float = 0.55,
         max_tiers: int = 1,
         population_weight: float = 0.02,
         region_weight: float = 0.2,
@@ -112,8 +118,8 @@ class SentenceTransformerResolver(Resolver):
                    trained one
             gazetteer: Gazetteer to search. GeoNames if not given, which the default
                        model was fine-tuned on.
-            min_similarity: Minimum score a candidate needs to be chosen. Without
-                            bonuses, the score is the similarity.
+            min_score: Minimum score a candidate needs to be chosen. The score is its
+                       similarity to the context plus the bonuses.
             max_tiers: Maximum number of tiers to expand through search methods
             population_weight: Bonus for every tenfold increase of a candidate's
                                population. 0 turns it off.
@@ -146,7 +152,7 @@ class SentenceTransformerResolver(Resolver):
         super().__init__(
             model=model,
             gazetteer=gazetteer,
-            min_similarity=min_similarity,
+            min_score=min_score,
             max_tiers=max_tiers,
             population_weight=population_weight,
             region_weight=region_weight,
@@ -156,7 +162,7 @@ class SentenceTransformerResolver(Resolver):
         # Store instance attributes directly from parameters
         self.model = model
         self.gazetteer = gazetteer
-        self.min_similarity = min_similarity
+        self.min_score = min_score
         self.max_tiers = max_tiers
         self.population_weight = population_weight
         self.region_weight = region_weight
@@ -681,7 +687,7 @@ class SentenceTransformerResolver(Resolver):
                 best_idx = max(range(len(scores)), key=lambda j: scores[j])
 
                 # Check if score meets threshold
-                if scores[best_idx] >= self.min_similarity:
+                if scores[best_idx] >= self.min_score:
                     text_results[index] = candidate_list[best_idx].with_metadata(
                         {
                             "similarity": similarities[best_idx],
