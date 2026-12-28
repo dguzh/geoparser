@@ -55,7 +55,7 @@ def document_exception_handler(
                 status="error", message="Invalid document index."
             ).model_dump()
         },
-        status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+        status_code=422,
     )
 
 
@@ -79,5 +79,5 @@ def toponym_overlap_exception_handler(
                 status="error", message="Overlap with existing toponym."
             ).model_dump()
         },
-        status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+        status_code=422,
     )
