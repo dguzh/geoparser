@@ -2,6 +2,7 @@ import typing as t
 import uuid
 from datetime import datetime
 
+from sqlalchemy import DateTime
 from sqlmodel import Field, Relationship, SQLModel
 
 from geoparser.annotator.db.models.base import AnnotatorModel
@@ -16,8 +17,10 @@ if t.TYPE_CHECKING:
 
 
 class AnnotatorSessionBase(AnnotatorModel):
-    created_at: datetime = Field(default_factory=datetime.now)
-    last_updated: datetime = Field(default_factory=datetime.now)
+    # Local times without a time zone, which SQLModel 0.0.45 and later only store in
+    # columns of an explicit type
+    created_at: datetime = Field(default_factory=datetime.now, sa_type=DateTime)
+    last_updated: datetime = Field(default_factory=datetime.now, sa_type=DateTime)
     gazetteer: str
 
 
