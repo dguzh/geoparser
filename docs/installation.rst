@@ -5,7 +5,7 @@ Installation
 
 Setting up the Irchel Geoparser takes two steps: installing the Python package, and installing a gazetteer for it to resolve place names against. Both are covered here, and you need both before you can parse anything.
 
-The package needs **Python 3.10 or newer** and about **3 GB of disk space**, most of which is PyTorch. A gazetteer needs considerably more, and how much depends on which one you choose.
+The package needs **Python 3.10 to 3.14** and about **3 GB of disk space**, most of which is PyTorch. A gazetteer needs considerably more, and how much depends on which one you choose.
 
 Installing the Package
 ----------------------
