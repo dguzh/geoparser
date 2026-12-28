@@ -1,11 +1,11 @@
-name: Coverage comment
+name: "Coverage: comment"
 
-# Runs from the base repository rather than inside the Tests workflow so that
+# Runs from the base repository rather than inside the workflow of the tests so that
 # pull requests from forks can be commented on without ever granting write
 # permissions to fork-controlled code.
 on:
   workflow_run:
-    workflows: ["Tests"]
+    workflows: ["Tests: Python versions"]
     types:
       - completed
 
@@ -13,6 +13,7 @@ permissions: {}
 
 jobs:
   comment:
+    name: Post comment
     if: github.event.workflow_run.event == 'pull_request' && github.event.workflow_run.conclusion == 'success'
     runs-on: ubuntu-latest
     timeout-minutes: 10

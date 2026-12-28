@@ -1,10 +1,10 @@
-name: Coverage preview
+name: "Coverage: report"
 
-# Tests only runs on pull requests now, so this keys off any successful run and
-# publishes the browsable coverage report against the pull request head.
+# Publishes the browsable coverage report of the tests of a pull request, and after
+# merging that of the tests on main, which is what the README badge shows.
 on:
   workflow_run:
-    workflows: ["Tests"]
+    workflows: ["Tests: Python versions", "Tests: operating systems"]
     types:
       - completed
 
@@ -12,7 +12,8 @@ permissions:
   contents: read
 
 jobs:
-  upload:
+  publish:
+    name: Publish report
     if: ${{ github.event.workflow_run.conclusion == 'success' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -27,8 +28,7 @@ jobs:
       - run: pip install smokeshow
       - uses: dawidd6/action-download-artifact@v28
         with:
-          workflow: test.yml
-          commit: ${{ github.event.workflow_run.head_sha }}
+          run_id: ${{ github.event.workflow_run.id }}
       - run: smokeshow upload coverage-html
         env:
           SMOKESHOW_GITHUB_STATUS_DESCRIPTION: Coverage {coverage-percentage}

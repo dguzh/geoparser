@@ -1,4 +1,4 @@
-name: Lint
+name: "Checks: code style"
 
 on:
   pull_request:
@@ -14,7 +14,9 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  lint:
+  style:
+    # Required by the branch ruleset, by this name
+    name: Black, isort, autoflake
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -28,7 +30,7 @@ jobs:
       # the three tools directly keeps this job at a few seconds; a full
       # `poetry install` would pull torch and the CUDA stack.
       - name: Install lint tools
-        run: pip install black==25.11.0 isort==7.0.0 autoflake==2.3.3
+        run: pip install black==25.11.0 isort==7.0.0 autoflake==2.4.0
 
       - name: black
         run: black --check --diff .

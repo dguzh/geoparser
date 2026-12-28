@@ -71,8 +71,10 @@ User-facing docs are Sphinx sources in `docs/` and are published via Read the Do
 
 ```bash
 cd docs
-poetry run sphinx-build -b html . _build/html
+poetry run sphinx-build -W --keep-going -b html . _build/html
 ```
+
+`-W` turns warnings into errors, as the check on GitHub does.
 
 Open `docs/_build/html/index.html` in a browser. When you change public APIs or behavior, update the corresponding guides or API pages under `docs/`.
 
@@ -98,15 +100,34 @@ A few practical tips that make reviews easier:
 - Add or update tests when behavior changes
 - Update docs when user-facing behavior changes
 
-CI runs on pull requests into `main` and on `main` itself, never on feature-branch pushes. The tests run on Linux with Python 3.10–3.14. Pushing again to an open pull request cancels the previous run.
+The checks and tests on GitHub run at three points, and each has a question to answer:
 
-On Windows and macOS, the tests run with the newest Python version once a pull request is merged into `main`. They are not required for merging, because their runners are not always available. If a change depends on the operating system, for example because it handles files or paths, run them on its branch first:
+| Workflow | Pull request | After merging | Every Monday |
+|---|---|---|---|
+| Checks: code style | yes | | |
+| Checks: documentation | yes | | |
+| Tests: Python versions | yes | | |
+| Tests: operating systems | | yes | |
+| Tests: package versions | | yes | yes |
+
+- **Pull request:** is the change correct? The tests run on Linux with Python 3.10–3.14. Pushing again to an open pull request cancels the previous run. A pull request has to be up to date with `main` before it can be merged.
+- **After merging:** does `main` work for every user? The tests run on Linux, Windows and macOS with the newest Python version, and with the oldest and newest packages that `pyproject.toml` allows.
+- **Every Monday:** has something changed outside the project, for example through a new release of a package?
+
+The name of each test states its operating system, Python version and package versions. "Locked packages" are the versions in `poetry.lock`.
+
+If a change depends on the operating system, for example because it handles files or paths, or if it changes the limits in `pyproject.toml`, run the tests that belong to it on its branch before merging:
 
 ```bash
-gh workflow run test-platforms.yml --ref <branch>
+gh workflow run tests-systems.yml --ref <branch>
+gh workflow run tests-packages.yml --ref <branch>
 ```
 
-All of these tests use the versions in `poetry.lock`. Every Monday, and when a pull request changes `pyproject.toml`, the tests also run with the newest versions it allows, which is what users get. This is not required for merging.
+The limits in `pyproject.toml` apply to everyone who installs the library, so keep them wide:
+
+- The lower limit is the oldest version that is tested. Raise it only if the library needs something newer.
+- Set an upper limit only if a version is known to break something, and say why in a comment. Remove it once the problem is solved.
+- To leave out a single broken version, exclude it with `!=`.
 
 If you add a dependency, commit the updated `poetry.lock` alongside `pyproject.toml`. Prefer permissively licensed packages; geoparser is MIT-licensed.
 
@@ -114,7 +135,7 @@ If you add a dependency, commit the updated `poetry.lock` alongside `pyproject.t
 
 For maintainers. Releases are driven by tags: the tag name is the version, tags carry no `v` prefix, and there is no release branch.
 
-Bump the version with `poetry version <version>` in the last pull request of the cycle, setting the final version even when release candidates come first. Once it is merged, check that the tests on Windows and macOS have passed on `main`, and tag from there:
+Bump the version with `poetry version <version>` in the last pull request of the cycle, setting the final version even when release candidates come first. Once it is merged, check that the tests of the operating systems and package versions have passed on `main`, and tag from there:
 
 ```bash
 git switch main && git pull

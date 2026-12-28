@@ -1,14 +1,17 @@
-name: Tests
+name: "Tests: Python versions"
 
+# Every test has an operating system, a Python version and a set of package versions,
+# and its name states them in this order. Each of the workflows for tests varies one
+# of them:
+#
+#   tests-python.yml    Python versions    every pull request
+#   tests-systems.yml   operating systems  after merging
+#   tests-packages.yml  package versions   after merging and every Monday
+#
+# Pull requests have to be up to date with main before they can be merged, so these
+# tests do not need to be repeated afterwards.
 on:
   pull_request:
-    branches:
-      - main
-  # The trunk itself is also tested. This is what keeps the README badges alive,
-  # seeds the default-branch Actions cache that every pull request restores from
-  # (caches written by a pull request are scoped to that pull request alone), and
-  # catches two pull requests that pass separately but break once both are merged.
-  push:
     branches:
       - main
   workflow_dispatch:
@@ -18,16 +21,13 @@ permissions:
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
-  # Superseding a pull request commit is free; superseding a trunk commit would
-  # leave a commit on main permanently untested.
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  cancel-in-progress: true
 
 jobs:
   pytest:
+    name: Linux, Python ${{ matrix.python-version }}, locked packages
     strategy:
       fail-fast: false
-      # Windows and macOS have a workflow of their own, test-platforms.yml, so that
-      # a pull request does not have to wait for one of their runners.
       matrix:
         python-version: ['3.10', '3.11', '3.12', '3.13', '3.14']
     runs-on: ubuntu-latest
@@ -88,6 +88,7 @@ jobs:
           include-hidden-files: true
 
   coverage:
+    name: Coverage
     needs: [pytest]
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -105,9 +106,9 @@ jobs:
       - run: coverage combine coverage
       - run: coverage report
       - run: coverage html --show-contexts --title "geoparser coverage for ${{ github.sha }}"
-      # tests-passed depends on this job, so a hiccup in a third-party commenting
+      # "Tests passed" depends on this job, so a hiccup in a third-party commenting
       # action must not become a merge blocker. The comment itself is posted by
-      # the Coverage comment workflow from the artifact written here.
+      # coverage-comment.yml from the artifact written here.
       - name: Coverage comment
         id: coverage_comment
         uses: py-cov-action/python-coverage-comment-action@v3
@@ -135,10 +136,11 @@ jobs:
           name: coverage-html
           path: htmlcov
 
-  # The one check the branch ruleset requires. Matrix job names encode the
-  # matrix values, so requiring those directly deadlocks the ruleset as soon as
-  # the matrix changes; this name never does.
+  # The one check of this workflow the branch ruleset requires, by its name. Matrix
+  # job names encode the matrix values, so requiring those directly deadlocks the
+  # ruleset as soon as the matrix changes; this name never does.
   tests-passed:
+    name: Tests passed
     if: always()
     needs: [pytest, coverage]
     runs-on: ubuntu-latest

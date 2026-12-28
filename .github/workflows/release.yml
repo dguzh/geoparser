@@ -24,6 +24,7 @@ permissions:
 
 jobs:
   build:
+    name: Build
     runs-on: ubuntu-latest
     timeout-minutes: 15
     outputs:
@@ -79,6 +80,7 @@ jobs:
           path: dist/
 
   publish:
+    name: Publish to PyPI
     needs: [build]
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -98,6 +100,7 @@ jobs:
         uses: pypa/gh-action-pypi-publish@release/v1
 
   github-release:
+    name: Publish to GitHub
     # Release candidates are throwaway verification artifacts that nobody
     # downloads from GitHub, so they ship to PyPI without leaving anything on
     # the Releases page. Drop this line to publish them as GitHub pre-releases.
