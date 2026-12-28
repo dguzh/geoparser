@@ -15,9 +15,9 @@ updates:
     directory: /
     schedule:
       interval: monthly
-    # Never raise a lower limit of the library because of a new version: users may
-    # still need the older ones
-    versioning-strategy: widen
+    # Only change a limit that does not allow the new version. This leaves the lower
+    # limits of the library alone, since users may still need the older versions
+    versioning-strategy: increase-if-necessary
     groups:
       library:
         dependency-type: production
