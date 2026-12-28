@@ -108,6 +108,12 @@ gh workflow run test-platforms.yml --ref <branch>
 
 All of these tests use the versions in `poetry.lock`. Every Monday, and when a pull request changes `pyproject.toml`, the tests also run with the newest versions it allows, which is what users get. This is not required for merging.
 
+The limits in `pyproject.toml` apply to everyone who installs the library, so keep them wide:
+
+- The lower limit is the oldest version that is tested. Raise it only if the library needs something newer.
+- Set an upper limit only if a version is known to break something, and say why in a comment. Remove it once the problem is solved.
+- To leave out a single broken version, exclude it with `!=`.
+
 If you add a dependency, commit the updated `poetry.lock` alongside `pyproject.toml`. Prefer permissively licensed packages; geoparser is MIT-licensed.
 
 ## Releasing
