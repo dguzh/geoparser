@@ -1,9 +1,12 @@
-name: Tests with the newest dependencies
+name: Tests with the newest and oldest dependencies
 
 # The other tests use the versions in poetry.lock, so that a failure is always due
 # to a change in this repository. Users get the newest versions pyproject.toml
 # allows, though, and a release of one of them can break new installations while
 # all other tests pass. This workflow installs the library as they do.
+#
+# It also installs the oldest versions pyproject.toml allows. Otherwise nobody would
+# notice when the library starts to need a newer version of a package than it asks for.
 #
 # If it fails without a change here, compare the list of installed versions with
 # the one of the last run that passed.
@@ -30,10 +33,17 @@ jobs:
   pytest:
     strategy:
       fail-fast: false
-      # Many packages have dropped older Python versions, which therefore get
-      # other versions of them than newer ones
       matrix:
-        python-version: ['3.10', '3.14']
+        include:
+          # Many packages have dropped older Python versions, which therefore get
+          # other versions of them than newer ones
+          - versions: newest
+            python-version: '3.10'
+          - versions: newest
+            python-version: '3.14'
+          # Newer Python versions cannot install all of the oldest packages
+          - versions: oldest
+            python-version: '3.10'
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:
@@ -55,7 +65,15 @@ jobs:
           sudo rm -rf /usr/local/lib/android
 
       - name: Install the library with the newest versions
+        if: matrix.versions == 'newest'
         run: pip install . "pytest>=8.4,<9" pytest-cov requests-mock
+
+      # pip can only choose the newest versions
+      - name: Install the library with the oldest versions
+        if: matrix.versions == 'oldest'
+        run: |
+          pip install uv
+          uv pip install --system --resolution lowest-direct . "pytest>=8.4,<9" "pytest-cov>=7" "requests-mock>=1.12"
 
       - name: List the installed versions
         run: pip list

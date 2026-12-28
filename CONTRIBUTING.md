@@ -106,7 +106,7 @@ On Windows and macOS, the tests run with the newest Python version once a pull r
 gh workflow run test-platforms.yml --ref <branch>
 ```
 
-All of these tests use the versions in `poetry.lock`. Every Monday, and when a pull request changes `pyproject.toml`, the tests also run with the newest versions it allows, which is what users get. This is not required for merging.
+All of these tests use the versions in `poetry.lock`. Every Monday, and when a pull request changes `pyproject.toml`, the tests also run with the newest versions it allows, which is what users get, and with the oldest ones. This is not required for merging.
 
 The limits in `pyproject.toml` apply to everyone who installs the library, so keep them wide:
 
