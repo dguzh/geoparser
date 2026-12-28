@@ -1,0 +1,50 @@
+name: "Checks: documentation"
+
+# Read the Docs also publishes the documentation if there are warnings, for example
+# about links that lead nowhere. This build fails on them.
+on:
+  pull_request:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  docs:
+    name: Sphinx build
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+
+      # The version in .readthedocs.yaml
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+
+      - name: Install Poetry
+        run: |
+          pipx install poetry --python python
+          poetry env use python
+
+      # torch pulls the full CUDA stack on Linux, which does not fit alongside
+      # the toolchains preinstalled on the runner image.
+      - name: Free up disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet
+          sudo rm -rf /opt/ghc
+          sudo rm -rf /usr/local/share/boost
+          sudo rm -rf /usr/share/swift
+          sudo rm -rf /usr/local/lib/android
+
+      - name: Install project dependencies
+        run: poetry install
+
+      - name: Build the documentation
+        run: poetry run sphinx-build -W --keep-going -b html docs docs/_build/html

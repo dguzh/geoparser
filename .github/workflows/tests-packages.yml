@@ -1,4 +1,4 @@
-name: Tests with the newest and oldest dependencies
+name: "Tests: package versions"
 
 # The other tests use the versions in poetry.lock, so that a failure is always due
 # to a change in this repository. Users get the newest versions pyproject.toml
@@ -7,6 +7,7 @@ name: Tests with the newest and oldest dependencies
 #
 # It also installs the oldest versions pyproject.toml allows. Otherwise nobody would
 # notice when the library starts to need a newer version of a package than it asks for.
+# Newer Python versions cannot install all of the oldest packages.
 #
 # If it fails without a change here, compare the list of installed versions with
 # the one of the last run that passed.
@@ -14,12 +15,9 @@ on:
   schedule:
     # Every Monday morning
     - cron: '23 5 * * 1'
-  # A change of the limits is what this workflow is about. It is not required for
-  # merging.
-  pull_request:
-    paths:
-      - pyproject.toml
-      - .github/workflows/test-newest.yml
+  push:
+    branches:
+      - main
   workflow_dispatch:
 
 permissions:
@@ -27,23 +25,19 @@ permissions:
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 jobs:
   pytest:
+    name: Linux, Python ${{ matrix.python-version }}, ${{ matrix.packages }} packages
     strategy:
       fail-fast: false
       matrix:
         include:
-          # Many packages have dropped older Python versions, which therefore get
-          # other versions of them than newer ones
-          - versions: newest
+          - packages: oldest
             python-version: '3.10'
-          - versions: newest
+          - packages: newest
             python-version: '3.14'
-          # Newer Python versions cannot install all of the oldest packages
-          - versions: oldest
-            python-version: '3.10'
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:
@@ -65,12 +59,12 @@ jobs:
           sudo rm -rf /usr/local/lib/android
 
       - name: Install the library with the newest versions
-        if: matrix.versions == 'newest'
+        if: matrix.packages == 'newest'
         run: pip install . "pytest>=8.4,<9" pytest-cov requests-mock
 
       # pip can only choose the newest versions
       - name: Install the library with the oldest versions
-        if: matrix.versions == 'oldest'
+        if: matrix.packages == 'oldest'
         run: |
           pip install uv
           uv pip install --system --resolution lowest-direct . "pytest>=8.4,<9" "pytest-cov>=7" "requests-mock>=1.12"

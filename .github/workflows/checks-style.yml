@@ -1,4 +1,4 @@
-name: Lint
+name: "Checks: code style"
 
 on:
   pull_request:
@@ -14,7 +14,9 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  lint:
+  style:
+    # Required by the branch ruleset, by this name
+    name: Black, isort, autoflake
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:

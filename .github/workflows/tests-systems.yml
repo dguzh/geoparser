@@ -1,0 +1,130 @@
+name: "Tests: operating systems"
+
+# Not part of the tests of a pull request: GitHub sometimes has no macOS runner
+# available for hours, which would block every one of them. Check that the latest run
+# on main has passed before a release. To test a branch before merging it, start this
+# workflow by hand.
+#
+# This is also what keeps the README badges alive, and what seeds the default-branch
+# Actions cache that every pull request restores from (caches written by a pull
+# request are scoped to that pull request alone).
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  pytest:
+    name: ${{ matrix.system }}, Python ${{ matrix.python-version }}, locked packages
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - system: Linux
+            runner: ubuntu-latest
+            python-version: '3.14'
+          - system: Windows
+            runner: windows-latest
+            python-version: '3.14'
+          - system: macOS
+            runner: macos-latest
+            python-version: '3.14'
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Set up Python ${{ matrix.python-version }}
+        if: runner.os != 'macOS'
+        uses: actions/setup-python@v7
+        with:
+          python-version: ${{ matrix.python-version }}
+
+      - name: Set up Python ${{ matrix.python-version }} (macOS)
+        if: runner.os == 'macOS'
+        run: |
+          brew install python@${{ matrix.python-version }}
+
+      - name: Install Poetry
+        if: runner.os != 'macOS'
+        run: |
+          pipx install poetry --python python
+          poetry env use python
+
+      - name: Install Poetry (macOS)
+        if: runner.os == 'macOS'
+        run: |
+          pipx install poetry --python python${{ matrix.python-version }}
+          poetry env use python${{ matrix.python-version }}
+
+      - name: Setup local virtual environment
+        run: |
+          poetry config virtualenvs.create true --local
+          poetry config virtualenvs.in-project true --local
+
+      # torch pulls the full CUDA stack on Linux, which does not fit alongside
+      # the toolchains preinstalled on the runner image.
+      - name: Free up disk space
+        if: runner.os == 'Linux'
+        run: |
+          sudo rm -rf /usr/share/dotnet
+          sudo rm -rf /opt/ghc
+          sudo rm -rf /usr/local/share/boost
+          sudo rm -rf /usr/share/swift
+          sudo rm -rf /usr/local/lib/android
+
+      - name: Install project dependencies
+        run: poetry install
+
+      - name: Cache Hugging Face models
+        uses: actions/cache@v6
+        with:
+          path: ~/.cache/huggingface
+          key: huggingface-${{ runner.os }}-${{ hashFiles('poetry.lock') }}
+          restore-keys: |
+            huggingface-${{ runner.os }}-
+
+      - name: Run pytest
+        run: poetry run pytest -v --cov=geoparser
+
+      - run: mkdir coverage
+      - run: mv .coverage coverage/.coverage.${{ runner.os }}
+      - name: Store coverage files
+        uses: actions/upload-artifact@v7
+        with:
+          name: coverage-${{ runner.os }}
+          path: coverage
+          include-hidden-files: true
+
+  coverage:
+    name: Coverage
+    needs: [pytest]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install Python
+        uses: actions/setup-python@v7
+      - name: Get coverage files
+        uses: actions/download-artifact@v8
+        with:
+          merge-multiple: true
+          pattern: coverage-*
+          path: coverage
+      - run: pip install coverage[toml]
+      - run: coverage combine coverage
+      - run: coverage report
+      - run: coverage html --show-contexts --title "geoparser coverage for ${{ github.sha }}"
+      - name: Store coverage html
+        uses: actions/upload-artifact@v7
+        with:
+          name: coverage-html
+          path: htmlcov

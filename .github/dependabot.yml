@@ -27,7 +27,7 @@ updates:
       # See the comment in pyproject.toml
       - dependency-name: torch
         versions: ['>=2.16']
-      # Their versions are repeated in lint.yml, and that of black in [tool.black]
+      # Their versions are repeated in checks-style.yml, and that of black in [tool.black]
       - dependency-name: autoflake
       - dependency-name: black
       - dependency-name: isort
