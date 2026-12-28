@@ -135,6 +135,13 @@ If you add a dependency, commit the updated `poetry.lock` alongside `pyproject.t
 
 For maintainers. Releases are driven by tags: the tag name is the version, tags carry no `v` prefix, and there is no release branch.
 
+Before a release, update `poetry.lock` so that the tests use current packages. Use the newest version of Poetry, as the workflows do, because they may not be able to read the file of an older one:
+
+```bash
+pipx upgrade poetry
+poetry update --lock
+```
+
 Bump the version with `poetry version <version>` in the last pull request of the cycle, setting the final version even when release candidates come first. Once it is merged, check that the tests of the operating systems and package versions have passed on `main`, and tag from there:
 
 ```bash
