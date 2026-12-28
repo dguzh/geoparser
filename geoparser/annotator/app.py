@@ -308,7 +308,7 @@ def add_documents(
     files: t.Optional[list[UploadFile]] = None,
 ) -> BaseResponse:
     if not files:
-        response.status_code = status.HTTP_422_UNPROCESSABLE_ENTITY
+        response.status_code = 422
         return BaseResponse(message="No files selected.", status="error")
     DocumentRepository.create_from_text_files(
         db, files, session.id, spacy_model, apply_spacy=False
