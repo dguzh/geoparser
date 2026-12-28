@@ -9,3 +9,27 @@ updates:
       interval: monthly
     commit-message:
       prefix: ci
+
+  # The packages in pyproject.toml and poetry.lock. Dependabot treats Poetry as pip.
+  - package-ecosystem: pip
+    directory: /
+    schedule:
+      interval: monthly
+    # Never raise a lower limit of the library because of a new version: users may
+    # still need the older ones
+    versioning-strategy: widen
+    groups:
+      library:
+        dependency-type: production
+      development:
+        dependency-type: development
+    ignore:
+      # See the comment in pyproject.toml
+      - dependency-name: torch
+        versions: ['>=2.16']
+      # Their versions are repeated in lint.yml, and that of black in [tool.black]
+      - dependency-name: autoflake
+      - dependency-name: black
+      - dependency-name: isort
+    commit-message:
+      prefix: deps
